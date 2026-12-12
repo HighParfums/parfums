@@ -62,6 +62,7 @@ interface AdminPanelProps {
   onRemovePhotoOverride: (productId: string) => void;
   onOpenAddProduct: () => void;
   onOpenEditProduct: (product: Product) => void;
+  onBackToStore?: () => void;
   onShowToast: (message: string) => void;
 }
 
@@ -79,6 +80,7 @@ export function AdminPanel({
   onRemovePhotoOverride,
   onOpenAddProduct,
   onOpenEditProduct,
+  onBackToStore,
   onShowToast,
 }: AdminPanelProps) {
   const { user, isAdmin } = useAuth();
@@ -292,22 +294,34 @@ export function AdminPanel({
   return (
     <section
       id="admin"
-      className="mt-14 bg-[#f3f1ed] border border-[#e4e0d8] rounded-2xl p-4 sm:p-7 space-y-6"
+      className="py-4 sm:py-6 space-y-6"
     >
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div>
-          <p className="text-[11px] uppercase tracking-[0.18em] text-[#8f6c43] font-semibold">
-            Admin Workspace
-          </p>
-          <h2 className="font-serif text-2xl sm:text-3xl text-[#181514] mt-0.5">
-            Pusat Pengelolaan Toko
-          </h2>
-          <p className="text-xs text-[#5b554f] mt-1">
-            Satu menu terpadu untuk katalog produk, foto, diskon, bintang & ulasan realtime, serta dasbor penjualan nyata.
-          </p>
+      <div className="bg-[#f3f1ed] border border-[#e4e0d8] rounded-2xl p-4 sm:p-7 space-y-6">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div>
+            <p className="text-[11px] uppercase tracking-[0.18em] text-[#8f6c43] font-semibold">
+              Beranda / Pusat Pengelolaan Toko
+            </p>
+            <h1 className="font-serif text-3xl sm:text-4xl text-[#181514] mt-1">
+              Pusat Pengelolaan Toko
+            </h1>
+            <p className="text-xs text-[#5b554f] mt-1">
+              Satu menu terpadu untuk katalog produk, foto, diskon, bintang & ulasan realtime, serta dasbor penjualan nyata.
+            </p>
+          </div>
+
+          {onBackToStore && (
+            <button
+              type="button"
+              onClick={onBackToStore}
+              className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 bg-white border border-[#ded9cf] hover:border-[#181514] text-xs font-semibold text-[#181514] rounded-xl cursor-pointer transition-colors self-start lg:self-auto shrink-0"
+            >
+              <span>Kembali ke Toko</span>
+            </button>
+          )}
         </div>
 
-        <div className="flex items-center gap-1 p-1 bg-[#e7e3db] rounded-xl overflow-x-auto no-scrollbar max-w-full">
+        <div className="flex items-center gap-1 p-1 bg-[#e7e3db] rounded-xl overflow-x-auto no-scrollbar max-w-full w-fit">
           <button
             type="button"
             onClick={() => onChangeTab('dashboard')}

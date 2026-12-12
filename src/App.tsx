@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   ArrowUpRight,
   Heart,
+  Home as HomeIcon,
   LayoutGrid,
   Search,
   SlidersHorizontal,
@@ -21,11 +23,12 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
-import { AccountDrawer } from './components/AccountDrawer';
+import { AboutPage } from './components/AboutPage';
+import { AccountPage } from './components/AccountPage';
 import { AdminPanel, type AdminWorkspaceTab } from './components/AdminPanel';
 import { CartCheckoutDrawer, type CartEntry } from './components/CartCheckoutDrawer';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { Navbar } from './components/Navbar';
+import { Navbar, type NavPageId } from './components/Navbar';
 import { ProductCard } from './components/ProductCard';
 import { ProductDetailModal } from './components/ProductDetailModal';
 import { AuthProvider, useAuth } from './context/AuthContext';
@@ -68,6 +71,126 @@ const CATEGORY_FILTERS = [
   'Oriental',
   'Favorit',
 ] as const;
+
+type CategoryFilter = (typeof CATEGORY_FILTERS)[number];
+
+const CATEGORY_PAGE_META: Record<
+  CategoryFilter,
+  { kicker: string; title: string; subtitle: string; cardNote: string }
+> = {
+  Semua: {
+    kicker: 'Full Collection',
+    title: 'Semua Koleksi Parfum',
+    subtitle:
+      'Seluruh pilihan Eau de Parfum dan Extrait High Parfums untuk penggunaan harian maupun acara khusus.',
+    cardNote: 'Seluruh koleksi aroma',
+  },
+  Pria: {
+    kicker: 'Men Fragrance',
+    title: 'Koleksi Parfum Pria',
+    subtitle:
+      'Aroma kayu, rempah hangat, dan kesegaran maskulin yang tegas serta tahan lama.',
+    cardNote: 'Maskulin, segar & woody',
+  },
+  Wanita: {
+    kicker: 'Women Fragrance',
+    title: 'Koleksi Parfum Wanita',
+    subtitle:
+      'Sentuhan floral elegan, musky lembut, dan nuansa manis modern yang memikat.',
+    cardNote: 'Floral, lembut & elegan',
+  },
+  Floral: {
+    kicker: 'Scent Family · Floral',
+    title: 'Koleksi Aroma Floral',
+    subtitle:
+      'Perpaduan kelopak mawar, melati, dan bunga putih yang lembut serta romantis.',
+    cardNote: 'Mawar, melati & peony',
+  },
+  Woody: {
+    kicker: 'Scent Family · Woody',
+    title: 'Koleksi Aroma Woody',
+    subtitle:
+      'Karakter cedarwood, sandalwood, dan vetiver dengan kesan hangat serta dewasa.',
+    cardNote: 'Cedar, cendana & amber',
+  },
+  Fresh: {
+    kicker: 'Scent Family · Fresh',
+    title: 'Koleksi Aroma Fresh',
+    subtitle:
+      'Kesegaran citrus, bergamot, dan neroli yang bersih dan ringan sepanjang hari.',
+    cardNote: 'Citrus, bergamot & bersih',
+  },
+  Oriental: {
+    kicker: 'Scent Family · Oriental',
+    title: 'Koleksi Aroma Oriental',
+    subtitle:
+      'Kehangatan oud, amber, dan vanila eksotis dengan proyeksi yang kaya dan mewah.',
+    cardNote: 'Oud, vanila & rempah',
+  },
+  Favorit: {
+    kicker: 'Saved Selection',
+    title: 'Parfum Favorit Anda',
+    subtitle:
+      'Daftar aroma pilihan yang telah Anda simpan untuk dipesan kembali kapan saja.',
+    cardNote: 'Simpanan pilihan Anda',
+  },
+};
+
+interface ParsedHashRoute {
+  page: NavPageId;
+  category?: CategoryFilter;
+  adminTab?: AdminWorkspaceTab;
+}
+
+function parseHashRoute(hash: string): ParsedHashRoute {
+  const clean = hash.replace(/^#\/?/, '').trim().toLowerCase();
+  if (!clean) return { page: 'home' };
+  if (clean === 'tentang') return { page: 'about' };
+  if (clean === 'akun') return { page: 'account' };
+  if (clean.startsWith('admin')) {
+    const sub = clean.split('/')[1];
+    const adminTab: AdminWorkspaceTab =
+      sub === 'produk'
+        ? 'catalog'
+        : sub === 'ulasan'
+          ? 'reviews'
+          : sub === 'pesanan'
+            ? 'orders'
+            : 'dashboard';
+    return { page: 'admin', adminTab };
+  }
+  if (clean.startsWith('kategori/')) {
+    const slug = clean.slice('kategori/'.length);
+    const matched = CATEGORY_FILTERS.find((c) => c.toLowerCase() === slug);
+    return { page: 'category', category: matched ?? 'Semua' };
+  }
+  if (clean === 'produk' || clean === 'koleksi') {
+    return { page: 'category', category: 'Semua' };
+  }
+  return { page: 'home' };
+}
+
+function buildHashRoute(
+  page: NavPageId,
+  category: CategoryFilter,
+  adminTab: AdminWorkspaceTab,
+): string {
+  if (page === 'home') return '#/';
+  if (page === 'about') return '#/tentang';
+  if (page === 'account') return '#/akun';
+  if (page === 'admin') {
+    const tabSlug =
+      adminTab === 'catalog'
+        ? 'produk'
+        : adminTab === 'reviews'
+          ? 'ulasan'
+          : adminTab === 'orders'
+            ? 'pesanan'
+            : 'dashboard';
+    return `#/admin/${tabSlug}`;
+  }
+  return `#/kategori/${category.toLowerCase()}`;
+}
 
 const FAVORITES_STORAGE_KEY = 'high_parfums_favorites_v1';
 const STOCK_STORAGE_KEY = 'high_parfums_stock_v1';
@@ -135,13 +258,18 @@ function Storefront() {
   const [ratingOverrides, setRatingOverrides] = useState<Record<string, ProductRatingOverride>>(() =>
     readProductRatingOverrides(),
   );
+  const initialRoute = useMemo(() => parseHashRoute(window.location.hash), []);
+  const [activePage, setActivePage] = useState<NavPageId>(initialRoute.page);
   const [searchQuery, setSearchQuery] = useState('');
-  const [categoryFilter, setCategoryFilter] = useState<(typeof CATEGORY_FILTERS)[number]>('Semua');
+  const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>(
+    initialRoute.category ?? 'Semua',
+  );
   const [sortOption, setSortOption] = useState<SortOption>('default');
   const [cart, setCart] = useState<Record<string, number>>({});
   const [cartOpen, setCartOpen] = useState(false);
-  const [accountOpen, setAccountOpen] = useState(false);
-  const [adminTab, setAdminTab] = useState<AdminWorkspaceTab>('dashboard');
+  const [adminTab, setAdminTab] = useState<AdminWorkspaceTab>(
+    initialRoute.adminTab ?? 'dashboard',
+  );
   const [productFormOpen, setProductFormOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
@@ -157,6 +285,41 @@ function Storefront() {
   const toastTimerRef = useRef<number | null>(null);
   const autoSeededRef = useRef(false);
   const syncedFavoritesUidRef = useRef<string | null>(null);
+
+  const navigateTo = useCallback(
+    (
+      page: NavPageId,
+      options?: { category?: CategoryFilter; adminTab?: AdminWorkspaceTab },
+    ) => {
+      const nextCategory = options?.category ?? categoryFilter;
+      const nextAdminTab = options?.adminTab ?? adminTab;
+      if (options?.category) {
+        setCategoryFilter(options.category);
+      }
+      if (options?.adminTab) {
+        setAdminTab(options.adminTab);
+      }
+      setActivePage(page);
+      const nextHash = buildHashRoute(page, nextCategory, nextAdminTab);
+      if (window.location.hash !== nextHash) {
+        window.history.pushState(null, '', nextHash);
+      }
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    [categoryFilter, adminTab],
+  );
+
+  useEffect(() => {
+    const onHashChange = () => {
+      const parsed = parseHashRoute(window.location.hash);
+      setActivePage(parsed.page);
+      if (parsed.category) setCategoryFilter(parsed.category);
+      if (parsed.adminTab) setAdminTab(parsed.adminTab);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
 
   const showToast = useCallback((message: string) => {
     setToastMessage(message);
@@ -179,8 +342,11 @@ function Storefront() {
     if (!isAdmin) {
       setProductFormOpen(false);
       setEditingProduct(null);
+      if (activePage === 'admin') {
+        setActivePage('home');
+      }
     }
-  }, [isAdmin]);
+  }, [isAdmin, activePage]);
 
   useEffect(() => {
     const q = query(collection(db, 'products'), limit(50));
@@ -402,11 +568,23 @@ function Storefront() {
     [],
   );
 
-  const handleOpenUnifiedAdminMenu = useCallback((targetTab: AdminWorkspaceTab = 'catalog') => {
-    setAdminTab(targetTab);
-    const el = document.getElementById('admin');
-    el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }, []);
+  const handleOpenUnifiedAdminMenu = useCallback(
+    (targetTab: AdminWorkspaceTab = 'catalog') => {
+      navigateTo('admin', { adminTab: targetTab });
+    },
+    [navigateTo],
+  );
+
+  const handleAdminTabChange = useCallback(
+    (nextTab: AdminWorkspaceTab) => {
+      setAdminTab(nextTab);
+      const nextHash = buildHashRoute('admin', categoryFilter, nextTab);
+      if (window.location.hash !== nextHash) {
+        window.history.replaceState(null, '', nextHash);
+      }
+    },
+    [categoryFilter],
+  );
 
   const handleSaveLocalProduct = useCallback((input: ProductSaveInput): string => {
     const id =
@@ -474,13 +652,12 @@ function Storefront() {
     [isAdmin, showToast],
   );
 
-  const handleSelectNavbarCategory = useCallback(
-    (category: 'Semua' | 'Pria' | 'Wanita') => {
-      setCategoryFilter(category);
-      const el = document.getElementById('produk');
-      el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  const handleSelectCategoryPage = useCallback(
+    (category: CategoryFilter) => {
+      setSearchQuery('');
+      navigateTo('category', { category });
     },
-    [],
+    [navigateTo],
   );
 
   const handleAddToCart = (product: Product, quantity = 1) => {
@@ -616,6 +793,23 @@ function Storefront() {
     });
   };
 
+  const categoryCounts = useMemo(() => {
+    const counts = {} as Record<CategoryFilter, number>;
+    CATEGORY_FILTERS.forEach((cat) => {
+      counts[cat] =
+        cat === 'Favorit'
+          ? catalogProducts.filter((p) => favoriteIds.has(p.id)).length
+          : catalogProducts.filter((p) => matchesCategoryFilter(p, cat)).length;
+    });
+    return counts;
+  }, [catalogProducts, favoriteIds]);
+
+  const featuredProducts = useMemo(() => {
+    return [...catalogProducts].sort((a, b) => (b.sold || 0) - (a.sold || 0)).slice(0, 3);
+  }, [catalogProducts]);
+
+  const activeCategoryMeta = CATEGORY_PAGE_META[categoryFilter];
+
   const displayName =
     profile?.displayName ||
     user?.displayName ||
@@ -643,250 +837,418 @@ function Storefront() {
       <Navbar
         isAdmin={isAdmin}
         cartCount={cartCount}
-        onOpenAccount={() => setAccountOpen(true)}
+        activePage={activePage}
+        activeCategory={categoryFilter}
+        onNavigateHome={() => navigateTo('home')}
+        onSelectCategory={handleSelectCategoryPage}
+        onNavigateAbout={() => navigateTo('about')}
+        onNavigateAccount={() => navigateTo('account')}
+        onNavigateAdmin={() => handleOpenUnifiedAdminMenu('dashboard')}
         onOpenCart={() => setCartOpen(true)}
-        onSelectCategory={handleSelectNavbarCategory}
       />
 
-      <div className="max-w-[1200px] w-full mx-auto px-4 sm:px-6 pt-3 flex items-center justify-between gap-3 text-xs text-[#6b655f]">
-        {!authReady ? (
-          <span>Memeriksa sesi...</span>
-        ) : user ? (
-          <div className="flex items-center gap-2 min-w-0">
-            {user.photoURL ? (
-              <img
-                src={user.photoURL}
-                alt={displayName}
-                referrerPolicy="no-referrer"
-                className="w-5 h-5 rounded-full object-cover border border-[#ded9cf] shrink-0"
-              />
-            ) : (
-              <span className="w-5 h-5 rounded-full bg-[#181514] text-white text-[10px] font-semibold flex items-center justify-center shrink-0">
-                {displayName[0]?.toUpperCase() || 'U'}
-              </span>
-            )}
-            <span className="truncate">
-              <strong className="font-semibold text-[#181514]">{displayName}</strong>
-              {isAdmin ? ' · Admin' : ''}
-            </span>
-          </div>
-        ) : (
-          <span className="truncate">Masuk untuk menyimpan alamat & pesanan.</span>
-        )}
-        <button
-          type="button"
-          onClick={() => (user ? setAccountOpen(true) : void loginWithGoogle())}
-          className="px-3 py-1.5 rounded-lg bg-white border border-[#e4e0d8] hover:border-[#5c2b35] font-semibold text-[#181514] hover:text-[#5c2b35] transition-colors cursor-pointer whitespace-nowrap shrink-0"
-        >
-          {user ? 'Profil Saya' : 'Masuk Google'}
-        </button>
-      </div>
-
-      <section className="max-w-[1200px] w-full mx-auto px-4 sm:px-6 mt-3 sm:mt-5">
-        <div className="rounded-2xl overflow-hidden bg-[#1b1716] text-white grid grid-cols-1 lg:grid-cols-12 items-stretch">
-          <div className="lg:col-span-6 p-6 sm:p-10 lg:p-14 flex flex-col justify-center order-2 lg:order-1">
-            <p className="text-[11px] uppercase tracking-[0.22em] text-[#c9ab81] font-semibold">
-              The Art of Fragrance
-            </p>
-            <h1 className="font-serif text-[2.15rem] sm:text-5xl lg:text-[56px] leading-[1.06] mt-3 text-balance font-normal">
-              Wangi yang bercerita tentangmu.
-            </h1>
-            <p className="text-sm sm:text-[15px] text-[#dcd6ce] leading-relaxed mt-4 max-w-md">
-              Koleksi parfum terkurasi untuk pria dan wanita dengan karakter elegan untuk setiap suasana.
-            </p>
-            <div className="mt-6 flex flex-wrap items-center gap-2.5">
-              <a
-                href="#produk"
-                className="min-h-[44px] inline-flex items-center gap-2 px-5 py-3 bg-[#c9ab81] hover:bg-[#d8be98] text-[#181514] text-xs font-bold tracking-wider uppercase rounded-xl transition-colors whitespace-nowrap"
-              >
-                <span>Jelajahi Koleksi</span>
-                <ArrowUpRight className="w-4 h-4" />
-              </a>
-              <button
-                type="button"
-                onClick={() => handleSelectNavbarCategory('Pria')}
-                className="min-h-[44px] px-4 py-3 border border-white/20 hover:bg-white/10 text-[#f3efe8] text-xs font-semibold tracking-wider uppercase rounded-xl transition-colors cursor-pointer"
-              >
-                Pria
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSelectNavbarCategory('Wanita')}
-                className="min-h-[44px] px-4 py-3 border border-white/20 hover:bg-white/10 text-[#f3efe8] text-xs font-semibold tracking-wider uppercase rounded-xl transition-colors cursor-pointer"
-              >
-                Wanita
-              </button>
-            </div>
-          </div>
-
-          <div className="lg:col-span-6 aspect-[16/10] sm:aspect-[16/9] lg:aspect-auto lg:min-h-[420px] relative bg-[#26201f] order-1 lg:order-2">
-            {!heroImgFailed ? (
-              <img
-                src={HERO_IMAGE_PATH}
-                alt="Botol parfum mewah High Parfums"
-                referrerPolicy="no-referrer"
-                onError={() => setHeroImgFailed(true)}
-                className="w-full h-full object-cover"
-              />
-            ) : (
-              <div className="w-full h-full flex items-center justify-center p-10 bg-gradient-to-br from-[#26201f] to-[#3f2c2b]">
-                <span className="font-serif text-3xl text-[#c9ab81] tracking-widest">
-                  HIGH PARFUMS
-                </span>
-              </div>
-            )}
-          </div>
-        </div>
-      </section>
-
-      <main className="max-w-[1200px] w-full mx-auto px-4 sm:px-6 pb-16 flex-1">
-        <section
-          id="tentang"
-          className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 mt-5 sm:mt-7 mb-10 sm:mb-14"
-        >
-          <div className="bg-white border border-[#e4e0d8] rounded-2xl p-5 sm:p-6">
-            <h2 className="font-serif text-xl font-semibold text-[#181514]">Aroma Pilihan</h2>
-            <p className="text-xs sm:text-[13px] text-[#6b655f] mt-1 leading-relaxed">
-              Koleksi terkurasi untuk pria dan wanita pada aktivitas harian maupun malam hari.
-            </p>
-          </div>
-          <div className="bg-white border border-[#e4e0d8] rounded-2xl p-5 sm:p-6">
-            <h2 className="font-serif text-xl font-semibold text-[#181514]">Packaging Aman</h2>
-            <p className="text-xs sm:text-[13px] text-[#6b655f] mt-1 leading-relaxed">
-              Dikemas rapi dengan pelindung botol berlapis sebelum dikirim ke alamatmu.
-            </p>
-          </div>
-        </section>
-
-        <section id="produk" className="space-y-5">
-          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-            <div>
-              <p className="text-[11px] uppercase tracking-[0.2em] text-[#8f6c43] font-semibold">
-                Our Collection
-              </p>
-              <h2 className="font-serif text-3xl sm:text-4xl text-[#181514] mt-1">
-                Temukan aroma favoritmu
-              </h2>
-            </div>
-
-            {isAdmin && (
-              <button
-                type="button"
-                onClick={() => handleOpenUnifiedAdminMenu('catalog')}
-                className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2.5 bg-[#181514] hover:bg-[#5c2b35] text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap self-start md:self-auto"
-              >
-                <SlidersHorizontal className="w-3.5 h-3.5 text-[#c9ab81]" />
-                <span>Kelola Produk & Penjualan</span>
-              </button>
-            )}
-          </div>
-
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-[#e8e4dc]">
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar -mx-4 px-4 sm:mx-0 sm:px-0 sm:flex-wrap">
-              {CATEGORY_FILTERS.map((cat) => (
-                <button
-                  key={cat}
-                  type="button"
-                  onClick={() => setCategoryFilter(cat)}
-                  className={`min-h-[40px] px-3.5 py-2 text-xs font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                    categoryFilter === cat
-                      ? 'bg-[#181514] text-white'
-                      : 'bg-white text-[#5b554f] border border-[#e4e0d8] hover:text-[#181514]'
-                  }`}
-                >
-                  {cat === 'Favorit' && favoriteIds.size > 0
-                    ? `Favorit (${favoriteIds.size})`
-                    : cat}
-                </button>
-              ))}
-            </div>
-
-            <div className="grid grid-cols-1 sm:flex items-center gap-2.5">
-              <div className="relative">
-                <Search className="w-4 h-4 text-[#787169] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type="search"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Cari nama parfum..."
-                  className="w-full sm:w-56 min-h-[44px] pl-10 pr-3.5 py-2 text-base sm:text-xs bg-white border border-[#e4e0d8] rounded-xl focus:outline-none focus:border-[#5c2b35]"
+      {activePage !== 'account' && activePage !== 'admin' && (
+        <div className="max-w-[1200px] w-full mx-auto px-4 sm:px-6 pt-3 flex items-center justify-between gap-3 text-xs text-[#6b655f]">
+          {!authReady ? (
+            <span>Memeriksa sesi...</span>
+          ) : user ? (
+            <div className="flex items-center gap-2 min-w-0">
+              {user.photoURL ? (
+                <img
+                  src={user.photoURL}
+                  alt={displayName}
+                  referrerPolicy="no-referrer"
+                  className="w-5 h-5 rounded-full object-cover border border-[#ded9cf] shrink-0"
                 />
-              </div>
-
-              <select
-                value={sortOption}
-                onChange={(e) => setSortOption(e.target.value as SortOption)}
-                aria-label="Urutkan produk"
-                className="w-full sm:w-auto min-h-[44px] px-3.5 py-2 text-base sm:text-xs bg-white border border-[#e4e0d8] rounded-xl text-[#3f3a36] focus:outline-none focus:border-[#5c2b35]"
-              >
-                <option value="default">Urutkan produk</option>
-                <option value="sold">Paling banyak terjual</option>
-                <option value="rating">Rating tertinggi</option>
-                <option value="price-low">Harga terendah</option>
-                <option value="price-high">Harga tertinggi</option>
-              </select>
-            </div>
-          </div>
-
-          <div className="flex items-center justify-between text-xs text-[#6b655f] tabular-nums">
-            <span>{filteredProducts.length} produk ditampilkan</span>
-            {categoryFilter !== 'Semua' && (
-              <button
-                type="button"
-                onClick={() => setCategoryFilter('Semua')}
-                className="font-semibold text-[#5c2b35] hover:underline cursor-pointer"
-              >
-                Reset filter
-              </button>
-            )}
-          </div>
-
-          {filteredProducts.length === 0 ? (
-            <div className="bg-white border border-[#e4e0d8] rounded-2xl p-8 sm:p-10 text-center space-y-2">
-              <p className="font-serif text-2xl text-[#181514]">
-                {categoryFilter === 'Favorit'
-                  ? 'Belum ada parfum favorit'
-                  : 'Produk tidak ditemukan'}
-              </p>
-              <p className="text-xs text-[#6b655f]">
-                {categoryFilter === 'Favorit'
-                  ? 'Ketuk ikon hati pada kartu parfum untuk menyimpannya di sini.'
-                  : 'Coba ubah kata kunci pencarian atau pilih kategori aroma lain.'}
-              </p>
+              ) : (
+                <span className="w-5 h-5 rounded-full bg-[#181514] text-white text-[10px] font-semibold flex items-center justify-center shrink-0">
+                  {displayName[0]?.toUpperCase() || 'U'}
+                </span>
+              )}
+              <span className="truncate">
+                <strong className="font-semibold text-[#181514]">{displayName}</strong>
+                {isAdmin ? ' · Admin' : ''}
+              </span>
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
-              {filteredProducts.map((product) => (
-                <ProductCard
-                  key={product.id}
-                  product={product}
-                  stock={getProductStock(product, stockOverrides)}
-                  liveReviews={reviewsByProduct[product.id] ?? []}
-                  isFavorite={favoriteIds.has(product.id)}
-                  onSelectProduct={setSelectedProduct}
-                  onToggleFavorite={(item) => void handleToggleFavorite(item)}
-                />
-              ))}
-            </div>
+            <span className="truncate">Masuk untuk menyimpan alamat & pesanan.</span>
           )}
-        </section>
+          <button
+            type="button"
+            onClick={() => (user ? navigateTo('account') : void loginWithGoogle())}
+            className="px-3 py-1.5 rounded-lg bg-white border border-[#e4e0d8] hover:border-[#5c2b35] font-semibold text-[#181514] hover:text-[#5c2b35] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          >
+            {user ? 'Profil Saya' : 'Masuk Google'}
+          </button>
+        </div>
+      )}
 
-        <AdminPanel
-          products={catalogProducts}
-          firestoreProductIds={firestoreProductIds}
-          stockMap={stockOverrides}
-          photoMap={photoOverrides}
-          reviewsByProduct={reviewsByProduct}
-          allReviews={allReviews}
-          activeTab={adminTab}
-          onChangeTab={setAdminTab}
-          onUpdateStock={handleUpdateStockOverride}
-          onDeleteLocalProduct={handleDeleteLocalProduct}
-          onRemovePhotoOverride={handleRemovePhotoOverride}
-          onOpenAddProduct={handleOpenAddProduct}
-          onOpenEditProduct={handleOpenEditProduct}
-          onShowToast={showToast}
-        />
+      <main className="max-w-[1200px] w-full mx-auto px-4 sm:px-6 pb-16 flex-1">
+        {activePage === 'home' && (
+          <div className="space-y-10 sm:space-y-14 mt-3 sm:mt-5">
+            <section className="rounded-2xl overflow-hidden bg-[#1b1716] text-white grid grid-cols-1 lg:grid-cols-12 items-stretch">
+              <div className="lg:col-span-6 p-6 sm:p-10 lg:p-14 flex flex-col justify-center order-2 lg:order-1">
+                <p className="text-[11px] uppercase tracking-[0.22em] text-[#c9ab81] font-semibold">
+                  The Art of Fragrance
+                </p>
+                <h1 className="font-serif text-[2.15rem] sm:text-5xl lg:text-[56px] leading-[1.06] mt-3 text-balance font-normal">
+                  Wangi yang bercerita tentangmu.
+                </h1>
+                <p className="text-sm sm:text-[15px] text-[#dcd6ce] leading-relaxed mt-4 max-w-md">
+                  Koleksi parfum terkurasi untuk pria dan wanita dengan karakter elegan untuk setiap suasana.
+                </p>
+                <div className="mt-6 flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => handleSelectCategoryPage('Semua')}
+                    className="min-h-[44px] inline-flex items-center gap-2 px-5 py-3 bg-[#c9ab81] hover:bg-[#d8be98] text-[#181514] text-xs font-bold tracking-wider uppercase rounded-xl transition-colors whitespace-nowrap cursor-pointer"
+                  >
+                    <span>Jelajahi Koleksi</span>
+                    <ArrowUpRight className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSelectCategoryPage('Pria')}
+                    className="min-h-[44px] px-4 py-3 border border-white/20 hover:bg-white/10 text-[#f3efe8] text-xs font-semibold tracking-wider uppercase rounded-xl transition-colors cursor-pointer"
+                  >
+                    Pria
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSelectCategoryPage('Wanita')}
+                    className="min-h-[44px] px-4 py-3 border border-white/20 hover:bg-white/10 text-[#f3efe8] text-xs font-semibold tracking-wider uppercase rounded-xl transition-colors cursor-pointer"
+                  >
+                    Wanita
+                  </button>
+                </div>
+              </div>
+
+              <div className="lg:col-span-6 aspect-[16/10] sm:aspect-[16/9] lg:aspect-auto lg:min-h-[420px] relative bg-[#26201f] order-1 lg:order-2">
+                {!heroImgFailed ? (
+                  <img
+                    src={HERO_IMAGE_PATH}
+                    alt="Botol parfum mewah High Parfums"
+                    referrerPolicy="no-referrer"
+                    onError={() => setHeroImgFailed(true)}
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <div className="w-full h-full flex items-center justify-center p-10 bg-gradient-to-br from-[#26201f] to-[#3f2c2b]">
+                    <span className="font-serif text-3xl text-[#c9ab81] tracking-widest">
+                      HIGH PARFUMS
+                    </span>
+                  </div>
+                )}
+              </div>
+            </section>
+
+            <section className="space-y-4">
+              <div className="flex items-end justify-between gap-4">
+                <div>
+                  <p className="text-[11px] uppercase tracking-[0.2em] text-[#8f6c43] font-semibold">
+                    Browse By Category
+                  </p>
+                  <h2 className="font-serif text-2xl sm:text-3xl text-[#181514] mt-1">
+                    Pilih kategori aroma
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleSelectCategoryPage('Semua')}
+                  className="text-xs font-semibold text-[#5c2b35] hover:underline inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                >
+                  <span>Semua Koleksi</span>
+                  <ArrowUpRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                {CATEGORY_FILTERS.map((cat) => {
+                  const meta = CATEGORY_PAGE_META[cat];
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => handleSelectCategoryPage(cat)}
+                      className="group bg-white border border-[#e4e0d8] hover:border-[#5c2b35] rounded-2xl p-4 text-left transition-all cursor-pointer flex flex-col justify-between gap-3"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-serif text-xl font-semibold text-[#181514] group-hover:text-[#5c2b35] transition-colors">
+                          {cat}
+                        </span>
+                        <ArrowUpRight className="w-4 h-4 text-[#8a827a] group-hover:text-[#5c2b35] transition-colors shrink-0" />
+                      </div>
+                      <div className="space-y-0.5">
+                        <p className="text-xs text-[#6b655f] truncate">{meta.cardNote}</p>
+                        <p className="text-[11px] font-semibold text-[#8f6c43] tabular-nums">
+                          {categoryCounts[cat]} parfum
+                        </p>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+
+            <section className="space-y-4">
+              <div className="flex items-end justify-between gap-4">
+                <div>
+                  <p className="text-[11px] uppercase tracking-[0.2em] text-[#8f6c43] font-semibold">
+                    Signature Picks
+                  </p>
+                  <h2 className="font-serif text-2xl sm:text-3xl text-[#181514] mt-1">
+                    Paling diminati pelanggan
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleSelectCategoryPage('Semua')}
+                  className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 bg-[#181514] hover:bg-[#5c2b35] text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <span>Lihat Semua</span>
+                  <ArrowUpRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
+                {featuredProducts.map((product) => (
+                  <ProductCard
+                    key={product.id}
+                    product={product}
+                    stock={getProductStock(product, stockOverrides)}
+                    liveReviews={reviewsByProduct[product.id] ?? []}
+                    isFavorite={favoriteIds.has(product.id)}
+                    onSelectProduct={setSelectedProduct}
+                    onToggleFavorite={(item) => void handleToggleFavorite(item)}
+                  />
+                ))}
+              </div>
+            </section>
+
+            <section className="bg-white border border-[#e4e0d8] rounded-2xl p-5 sm:p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="space-y-1">
+                <p className="text-[11px] uppercase tracking-[0.18em] text-[#8f6c43] font-semibold">
+                  Tentang High Parfums
+                </p>
+                <h2 className="font-serif text-2xl text-[#181514]">
+                  Kurasi wewangian elegan & pengemasan berlapis aman
+                </h2>
+                <p className="text-xs sm:text-sm text-[#6b655f] max-w-2xl">
+                  Kenali standar kurasi aroma, kemasan pelindung botol, serta pilihan pengiriman dan pembayaran di toko kami.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => navigateTo('about')}
+                className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 bg-[#f3f1ed] hover:bg-[#e7e3db] text-[#181514] text-xs font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap self-start sm:self-center shrink-0"
+              >
+                <span>Baca Selengkapnya</span>
+                <ArrowUpRight className="w-3.5 h-3.5" />
+              </button>
+            </section>
+          </div>
+        )}
+
+        {activePage === 'category' && (
+          <section id="produk" className="py-4 sm:py-6 space-y-6">
+            <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-4 border-b border-[#e8e4dc]">
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-2 text-xs text-[#6b655f]">
+                  <button
+                    type="button"
+                    onClick={() => navigateTo('home')}
+                    className="inline-flex items-center gap-1 hover:text-[#181514] cursor-pointer"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                    <span>Beranda</span>
+                  </button>
+                  <span aria-hidden="true">/</span>
+                  <span>Kategori</span>
+                  <span aria-hidden="true">/</span>
+                  <span className="text-[#8f6c43] font-semibold">{categoryFilter}</span>
+                </div>
+                <p className="text-[11px] uppercase tracking-[0.2em] text-[#8f6c43] font-semibold pt-1">
+                  {activeCategoryMeta.kicker}
+                </p>
+                <h1 className="font-serif text-3xl sm:text-4xl text-[#181514]">
+                  {activeCategoryMeta.title}
+                </h1>
+                <p className="text-xs sm:text-sm text-[#6b655f] max-w-2xl">
+                  {activeCategoryMeta.subtitle}
+                </p>
+              </div>
+
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => handleOpenUnifiedAdminMenu('catalog')}
+                  className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2.5 bg-[#181514] hover:bg-[#5c2b35] text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap self-start md:self-auto shrink-0"
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5 text-[#c9ab81]" />
+                  <span>Kelola Produk & Penjualan</span>
+                </button>
+              )}
+            </div>
+
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-[#e8e4dc]">
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar -mx-4 px-4 sm:mx-0 sm:px-0 sm:flex-wrap">
+                {CATEGORY_FILTERS.map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => handleSelectCategoryPage(cat)}
+                    className={`min-h-[40px] px-3.5 py-2 text-xs font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                      categoryFilter === cat
+                        ? 'bg-[#181514] text-white'
+                        : 'bg-white text-[#5b554f] border border-[#e4e0d8] hover:text-[#181514]'
+                    }`}
+                  >
+                    {cat === 'Favorit' && favoriteIds.size > 0
+                      ? `Favorit (${favoriteIds.size})`
+                      : cat}
+                  </button>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-1 sm:flex items-center gap-2.5">
+                <div className="relative">
+                  <Search className="w-4 h-4 text-[#787169] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="search"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder={`Cari di ${categoryFilter}...`}
+                    className="w-full sm:w-56 min-h-[44px] pl-10 pr-3.5 py-2 text-base sm:text-xs bg-white border border-[#e4e0d8] rounded-xl focus:outline-none focus:border-[#5c2b35]"
+                  />
+                </div>
+
+                <select
+                  value={sortOption}
+                  onChange={(e) => setSortOption(e.target.value as SortOption)}
+                  aria-label="Urutkan produk"
+                  className="w-full sm:w-auto min-h-[44px] px-3.5 py-2 text-base sm:text-xs bg-white border border-[#e4e0d8] rounded-xl text-[#3f3a36] focus:outline-none focus:border-[#5c2b35]"
+                >
+                  <option value="default">Urutkan produk</option>
+                  <option value="sold">Paling banyak terjual</option>
+                  <option value="rating">Rating tertinggi</option>
+                  <option value="price-low">Harga terendah</option>
+                  <option value="price-high">Harga tertinggi</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between text-xs text-[#6b655f] tabular-nums">
+              <span>{filteredProducts.length} produk pada halaman {categoryFilter}</span>
+              {categoryFilter !== 'Semua' && (
+                <button
+                  type="button"
+                  onClick={() => handleSelectCategoryPage('Semua')}
+                  className="font-semibold text-[#5c2b35] hover:underline cursor-pointer"
+                >
+                  Lihat semua kategori
+                </button>
+              )}
+            </div>
+
+            {filteredProducts.length === 0 ? (
+              <div className="bg-white border border-[#e4e0d8] rounded-2xl p-8 sm:p-10 text-center space-y-3">
+                <p className="font-serif text-2xl text-[#181514]">
+                  {categoryFilter === 'Favorit'
+                    ? 'Belum ada parfum favorit'
+                    : 'Produk tidak ditemukan'}
+                </p>
+                <p className="text-xs text-[#6b655f]">
+                  {categoryFilter === 'Favorit'
+                    ? 'Ketuk ikon hati pada kartu parfum untuk menyimpannya di halaman ini.'
+                    : 'Coba ubah kata kunci pencarian atau pilih kategori aroma lain.'}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => handleSelectCategoryPage('Semua')}
+                  className="min-h-[42px] inline-flex items-center px-5 py-2 bg-[#181514] hover:bg-[#5c2b35] text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer"
+                >
+                  Jelajahi Semua Koleksi
+                </button>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
+                {filteredProducts.map((product) => (
+                  <ProductCard
+                    key={product.id}
+                    product={product}
+                    stock={getProductStock(product, stockOverrides)}
+                    liveReviews={reviewsByProduct[product.id] ?? []}
+                    isFavorite={favoriteIds.has(product.id)}
+                    onSelectProduct={setSelectedProduct}
+                    onToggleFavorite={(item) => void handleToggleFavorite(item)}
+                  />
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+
+        {activePage === 'about' && (
+          <AboutPage
+            onBackHome={() => navigateTo('home')}
+            onSelectCategory={handleSelectCategoryPage}
+          />
+        )}
+
+        {activePage === 'account' && (
+          <AccountPage
+            onBackToStore={() => navigateTo('home')}
+            onShowToast={showToast}
+          />
+        )}
+
+        {activePage === 'admin' &&
+          (isAdmin ? (
+            <AdminPanel
+              products={catalogProducts}
+              firestoreProductIds={firestoreProductIds}
+              stockMap={stockOverrides}
+              photoMap={photoOverrides}
+              reviewsByProduct={reviewsByProduct}
+              allReviews={allReviews}
+              activeTab={adminTab}
+              onChangeTab={handleAdminTabChange}
+              onUpdateStock={handleUpdateStockOverride}
+              onDeleteLocalProduct={handleDeleteLocalProduct}
+              onRemovePhotoOverride={handleRemovePhotoOverride}
+              onOpenAddProduct={handleOpenAddProduct}
+              onOpenEditProduct={handleOpenEditProduct}
+              onBackToStore={() => navigateTo('home')}
+              onShowToast={showToast}
+            />
+          ) : (
+            <div className="max-w-lg mx-auto my-10 bg-white border border-[#e4e0d8] rounded-2xl p-6 sm:p-8 text-center space-y-4">
+              <h1 className="font-serif text-2xl text-[#181514]">
+                Halaman Khusus Admin
+              </h1>
+              <p className="text-xs sm:text-sm text-[#6b655f]">
+                Masuk menggunakan akun admin terdaftar untuk mengelola katalog produk, ulasan pelanggan, dan dasbor penjualan.
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => navigateTo('home')}
+                  className="min-h-[42px] px-4 py-2 bg-[#f3f1ed] hover:bg-[#e7e3db] text-[#181514] text-xs font-semibold rounded-xl cursor-pointer"
+                >
+                  Kembali ke Beranda
+                </button>
+                {!user && (
+                  <button
+                    type="button"
+                    onClick={() => void loginWithGoogle()}
+                    className="min-h-[42px] px-4 py-2 bg-[#181514] hover:bg-[#5c2b35] text-white text-xs font-semibold rounded-xl cursor-pointer"
+                  >
+                    Masuk Google
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
       </main>
 
       <footer className="bg-[#181514] text-[#e8e2d9] py-10 px-4 sm:px-6 text-center">
@@ -904,14 +1266,27 @@ function Storefront() {
       <nav
         aria-label="Navigasi cepat mobile"
         className={`md:hidden fixed bottom-0 left-0 right-0 z-30 h-14 bg-[#fafaf8]/95 backdrop-blur-md border-t border-[#e4e0d8] grid items-center pb-[env(safe-area-inset-bottom)] ${
-          isAdmin ? 'grid-cols-4' : 'grid-cols-3'
+          isAdmin ? 'grid-cols-5' : 'grid-cols-4'
         }`}
       >
         <button
           type="button"
-          onClick={() => handleSelectNavbarCategory('Semua')}
+          onClick={() => navigateTo('home')}
           className={`h-full flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
-            categoryFilter !== 'Favorit' ? 'text-[#181514]' : 'text-[#787169]'
+            activePage === 'home' ? 'text-[#5c2b35]' : 'text-[#787169]'
+          }`}
+        >
+          <HomeIcon className="w-[18px] h-[18px]" />
+          <span className="text-[10px] font-semibold">Beranda</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => handleSelectCategoryPage('Semua')}
+          className={`h-full flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
+            activePage === 'category' && categoryFilter !== 'Favorit'
+              ? 'text-[#5c2b35]'
+              : 'text-[#787169]'
           }`}
         >
           <LayoutGrid className="w-[18px] h-[18px]" />
@@ -920,15 +1295,18 @@ function Storefront() {
 
         <button
           type="button"
-          onClick={() => {
-            setCategoryFilter('Favorit');
-            document.getElementById('produk')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-          }}
+          onClick={() => handleSelectCategoryPage('Favorit')}
           className={`h-full flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
-            categoryFilter === 'Favorit' ? 'text-[#5c2b35]' : 'text-[#787169]'
+            activePage === 'category' && categoryFilter === 'Favorit'
+              ? 'text-[#5c2b35]'
+              : 'text-[#787169]'
           }`}
         >
-          <Heart className={`w-[18px] h-[18px] ${categoryFilter === 'Favorit' ? 'fill-[#5c2b35]' : ''}`} />
+          <Heart
+            className={`w-[18px] h-[18px] ${
+              activePage === 'category' && categoryFilter === 'Favorit' ? 'fill-[#5c2b35]' : ''
+            }`}
+          />
           <span className="text-[10px] font-semibold">Favorit</span>
         </button>
 
@@ -936,7 +1314,9 @@ function Storefront() {
           <button
             type="button"
             onClick={() => handleOpenUnifiedAdminMenu('dashboard')}
-            className="h-full flex flex-col items-center justify-center gap-0.5 text-[#5c2b35] cursor-pointer"
+            className={`h-full flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
+              activePage === 'admin' ? 'text-[#5c2b35]' : 'text-[#787169]'
+            }`}
           >
             <SlidersHorizontal className="w-[18px] h-[18px]" />
             <span className="text-[10px] font-semibold">Admin</span>
@@ -945,8 +1325,10 @@ function Storefront() {
 
         <button
           type="button"
-          onClick={() => setAccountOpen(true)}
-          className="h-full flex flex-col items-center justify-center gap-0.5 text-[#787169] hover:text-[#181514] cursor-pointer"
+          onClick={() => navigateTo('account')}
+          className={`h-full flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
+            activePage === 'account' ? 'text-[#5c2b35]' : 'text-[#787169]'
+          }`}
         >
           <UserIcon className="w-[18px] h-[18px]" />
           <span className="text-[10px] font-semibold">Akun</span>
@@ -973,12 +1355,6 @@ function Storefront() {
         onUpdateQty={handleUpdateQty}
         onRemoveItem={handleRemoveItem}
         onOrderSuccess={handleOrderSuccess}
-        onShowToast={showToast}
-      />
-
-      <AccountDrawer
-        open={accountOpen}
-        onClose={() => setAccountOpen(false)}
         onShowToast={showToast}
       />
 

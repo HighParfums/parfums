@@ -1,26 +1,46 @@
 import { ShoppingBag } from 'lucide-react';
 
+export type NavPageId = 'home' | 'category' | 'about' | 'account' | 'admin';
+
 interface NavbarProps {
   isAdmin: boolean;
   cartCount: number;
-  onOpenAccount: () => void;
+  activePage: NavPageId;
+  activeCategory: string;
+  onNavigateHome: () => void;
+  onSelectCategory: (category: 'Semua' | 'Pria' | 'Wanita') => void;
+  onNavigateAbout: () => void;
+  onNavigateAccount: () => void;
+  onNavigateAdmin: () => void;
   onOpenCart: () => void;
-  onSelectCategory?: (category: 'Semua' | 'Pria' | 'Wanita') => void;
 }
 
 export function Navbar({
   isAdmin,
   cartCount,
-  onOpenAccount,
-  onOpenCart,
+  activePage,
+  activeCategory,
+  onNavigateHome,
   onSelectCategory,
+  onNavigateAbout,
+  onNavigateAccount,
+  onNavigateAdmin,
+  onOpenCart,
 }: NavbarProps) {
+  const navLinkClass = (isActive: boolean) =>
+    `transition-colors whitespace-nowrap shrink-0 cursor-pointer py-1 ${
+      isActive
+        ? 'text-[#181514] font-semibold underline decoration-[#5c2b35] decoration-2 underline-offset-8'
+        : 'hover:text-[#181514] hover:underline underline-offset-8'
+    }`;
+
   return (
     <header className="sticky top-0 z-30 bg-[#fafaf8]/92 backdrop-blur-md border-b border-[#e8e4dc]">
       <div className="max-w-[1200px] mx-auto px-4 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-4 sm:gap-8">
-        <a
-          href="#top"
-          className="inline-flex items-center gap-2 font-serif text-xl sm:text-2xl font-bold tracking-[0.1em] text-[#181514] whitespace-nowrap shrink-0"
+        <button
+          type="button"
+          onClick={onNavigateHome}
+          className="inline-flex items-center gap-2 font-serif text-xl sm:text-2xl font-bold tracking-[0.1em] text-[#181514] whitespace-nowrap shrink-0 cursor-pointer"
         >
           <img
             src="./favicon.svg"
@@ -29,50 +49,66 @@ export function Navbar({
             className="w-6 h-6 sm:w-7 sm:h-7 rounded-lg shrink-0"
           />
           <span>High Parfums</span>
-        </a>
+        </button>
 
-        <nav className="hidden md:flex items-center gap-6 text-[13px] font-medium text-[#5b554f]">
+        <nav
+          aria-label="Navigasi utama"
+          className="hidden md:flex items-center gap-5 lg:gap-6 text-[13px] font-medium text-[#5b554f]"
+        >
           <button
             type="button"
-            onClick={() => onSelectCategory?.('Semua')}
-            className="hover:text-[#181514] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            onClick={onNavigateHome}
+            className={navLinkClass(activePage === 'home')}
+          >
+            Beranda
+          </button>
+          <button
+            type="button"
+            onClick={() => onSelectCategory('Semua')}
+            className={navLinkClass(
+              activePage === 'category' &&
+                activeCategory !== 'Pria' &&
+                activeCategory !== 'Wanita',
+            )}
           >
             Koleksi
           </button>
           <button
             type="button"
-            onClick={() => onSelectCategory?.('Pria')}
-            className="hover:text-[#181514] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            onClick={() => onSelectCategory('Pria')}
+            className={navLinkClass(activePage === 'category' && activeCategory === 'Pria')}
           >
             Pria
           </button>
           <button
             type="button"
-            onClick={() => onSelectCategory?.('Wanita')}
-            className="hover:text-[#181514] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            onClick={() => onSelectCategory('Wanita')}
+            className={navLinkClass(activePage === 'category' && activeCategory === 'Wanita')}
           >
             Wanita
           </button>
-          <a
-            href="#tentang"
-            className="hover:text-[#181514] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
-          >
-            Tentang
-          </a>
           <button
             type="button"
-            onClick={onOpenAccount}
-            className="hover:text-[#181514] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            onClick={onNavigateAbout}
+            className={navLinkClass(activePage === 'about')}
+          >
+            Tentang
+          </button>
+          <button
+            type="button"
+            onClick={onNavigateAccount}
+            className={navLinkClass(activePage === 'account')}
           >
             Akun
           </button>
           {isAdmin && (
-            <a
-              href="#admin"
-              className="hover:text-[#5c2b35] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
+            <button
+              type="button"
+              onClick={onNavigateAdmin}
+              className={navLinkClass(activePage === 'admin')}
             >
               Admin
-            </a>
+            </button>
           )}
         </nav>
 
