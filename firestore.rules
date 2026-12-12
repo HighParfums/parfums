@@ -58,10 +58,11 @@ service cloud.firestore {
 
     function isValidProduct(data) {
       return data.keys().hasAll(['name', 'category', 'price', 'sold', 'rating', 'reviews', 'desc', 'image', 'tag', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['name', 'category', 'price', 'sold', 'rating', 'reviews', 'desc', 'image', 'tag', 'stock', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'category', 'price', 'originalPrice', 'sold', 'rating', 'reviews', 'desc', 'image', 'tag', 'stock', 'createdAt', 'updatedAt'])
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
         && data.category is string && data.category.size() >= 1 && data.category.size() <= 80
         && data.price is number && data.price >= 0 && data.price <= 1000000000
+        && (!('originalPrice' in data) || (data.originalPrice is number && data.originalPrice >= 0 && data.originalPrice <= 1000000000))
         && data.sold is int && data.sold >= 0 && data.sold <= 100000000
         && data.rating is number && data.rating >= 0 && data.rating <= 5
         && data.reviews is int && data.reviews >= 0 && data.reviews <= 100000000
@@ -229,7 +230,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           // Action: Admin catalog edit
-          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'price', 'sold', 'rating', 'reviews', 'desc', 'image', 'tag', 'stock', 'updatedAt'])
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'price', 'originalPrice', 'sold', 'rating', 'reviews', 'desc', 'image', 'tag', 'stock', 'updatedAt'])
         );
       allow delete: if isAdmin() && isValidId(productId);
 

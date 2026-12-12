@@ -69,6 +69,7 @@ export interface Product {
   name: string;
   category: string;
   price: number;
+  originalPrice?: number;
   rating: number;
   reviews: number;
   sold: number;
@@ -300,4 +301,45 @@ export function getProductStock(
     return DEFAULT_STOCK_BY_ID[product.id];
   }
   return 15;
+}
+
+export interface ProductDiscountInfo {
+  hasDiscount: boolean;
+  finalPrice: number;
+  originalPrice: number | null;
+  discountPercent: number;
+  savingsAmount: number;
+}
+
+export function getProductDiscountInfo(
+  product: Pick<Product, 'price' | 'originalPrice'>,
+): ProductDiscountInfo {
+  const finalPrice = Math.max(0, Number(product.price || 0));
+  const rawOriginal =
+    typeof product.originalPrice === 'number' && Number.isFinite(product.originalPrice)
+      ? Math.max(0, product.originalPrice)
+      : 0;
+
+  if (rawOriginal > finalPrice) {
+    const savingsAmount = rawOriginal - finalPrice;
+    const discountPercent = Math.max(
+      1,
+      Math.min(99, Math.round((savingsAmount / rawOriginal) * 100)),
+    );
+    return {
+      hasDiscount: true,
+      finalPrice,
+      originalPrice: rawOriginal,
+      discountPercent,
+      savingsAmount,
+    };
+  }
+
+  return {
+    hasDiscount: false,
+    finalPrice,
+    originalPrice: null,
+    discountPercent: 0,
+    savingsAmount: 0,
+  };
 }

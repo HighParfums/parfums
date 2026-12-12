@@ -26,6 +26,7 @@ import { db } from '../firebase';
 import {
   formatRupiah,
   getProductAudience,
+  getProductDiscountInfo,
   LIMITS,
   sanitizeText,
   type Product,
@@ -219,6 +220,7 @@ export function ProductDetailModal({
   if (!product) return null;
 
   const audience = getProductAudience(product);
+  const discount = getProductDiscountInfo(product);
   const isOutOfStock = stock <= 0;
   const maxOrderQty = Math.max(1, stock);
 
@@ -409,11 +411,30 @@ export function ProductDetailModal({
             </div>
 
             <div className="md:col-span-7 space-y-5">
-              <div className="space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-2xl font-bold text-[#211b1b] tabular-nums">
-                    {formatRupiah(product.price)}
-                  </span>
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-baseline gap-2.5">
+                      <span className="text-2xl sm:text-[28px] font-bold text-[#181514] tabular-nums leading-none">
+                        {formatRupiah(discount.finalPrice)}
+                      </span>
+                      {discount.hasDiscount && discount.originalPrice !== null && (
+                        <span className="text-sm text-[#8a827a] line-through tabular-nums">
+                          {formatRupiah(discount.originalPrice)}
+                        </span>
+                      )}
+                    </div>
+                    {discount.hasDiscount && (
+                      <div className="flex items-center gap-2 text-xs">
+                        <span className="font-bold text-[#9f2f2f] bg-[#fbefee] px-2 py-0.5 rounded-md tabular-nums">
+                          Diskon {discount.discountPercent}%
+                        </span>
+                        <span className="text-[#5c2b35] font-medium tabular-nums">
+                          Hemat {formatRupiah(discount.savingsAmount)}
+                        </span>
+                      </div>
+                    )}
+                  </div>
 
                   <button
                     type="button"
@@ -486,13 +507,20 @@ export function ProductDetailModal({
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between text-xs pt-2 border-t border-[#efece5]">
+                <div className="flex items-center justify-between gap-2 text-xs pt-2 border-t border-[#efece5]">
                   <span className="text-[#6b655f]">
                     Subtotal ({isOutOfStock ? 0 : qty} item)
                   </span>
-                  <span className="text-base font-bold text-[#181514] tabular-nums">
-                    {formatRupiah(isOutOfStock ? 0 : product.price * qty)}
-                  </span>
+                  <div className="flex items-baseline gap-2">
+                    {discount.hasDiscount && discount.originalPrice !== null && !isOutOfStock && (
+                      <span className="text-xs text-[#8a827a] line-through tabular-nums">
+                        {formatRupiah(discount.originalPrice * qty)}
+                      </span>
+                    )}
+                    <span className="text-base font-bold text-[#181514] tabular-nums">
+                      {formatRupiah(isOutOfStock ? 0 : discount.finalPrice * qty)}
+                    </span>
+                  </div>
                 </div>
 
                 {isOutOfStock ? (

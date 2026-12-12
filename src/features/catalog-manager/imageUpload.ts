@@ -137,3 +137,62 @@ export function removeProductPhotoOverride(productId: string): Record<string, st
   }
   return next;
 }
+
+const PRODUCT_PRICES_STORAGE_KEY = 'high_parfums_product_prices_v1';
+
+export interface ProductPriceOverride {
+  price: number;
+  originalPrice?: number;
+}
+
+export function readProductPriceOverrides(): Record<string, ProductPriceOverride> {
+  try {
+    const raw = window.localStorage.getItem(PRODUCT_PRICES_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object') return {};
+    const out: Record<string, ProductPriceOverride> = {};
+    for (const [key, value] of Object.entries(parsed)) {
+      if (value && typeof value === 'object' && typeof (value as ProductPriceOverride).price === 'number') {
+        const p = Math.max(0, Number((value as ProductPriceOverride).price));
+        const rawOrig = (value as ProductPriceOverride).originalPrice;
+        const orig =
+          typeof rawOrig === 'number' && Number.isFinite(rawOrig) && rawOrig > p
+            ? Math.max(0, rawOrig)
+            : 0;
+        out[key] = { price: p, originalPrice: orig };
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+export function saveProductPriceOverride(
+  productId: string,
+  override: ProductPriceOverride,
+): Record<string, ProductPriceOverride> {
+  const current = readProductPriceOverrides();
+  const next = { ...current, [productId]: override };
+  try {
+    window.localStorage.setItem(PRODUCT_PRICES_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage quota errors
+  }
+  return next;
+}
+
+export function removeProductPriceOverride(
+  productId: string,
+): Record<string, ProductPriceOverride> {
+  const current = readProductPriceOverrides();
+  const next = { ...current };
+  delete next[productId];
+  try {
+    window.localStorage.setItem(PRODUCT_PRICES_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage quota errors
+  }
+  return next;
+}

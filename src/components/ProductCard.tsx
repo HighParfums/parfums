@@ -1,5 +1,10 @@
 import { Heart, Star } from 'lucide-react';
-import { formatRupiah, getProductAudience, type Product } from '../types';
+import {
+  formatRupiah,
+  getProductAudience,
+  getProductDiscountInfo,
+  type Product,
+} from '../types';
 import { FragranceArtwork } from './FragranceArtwork';
 
 interface ProductCardProps {
@@ -21,6 +26,7 @@ export function ProductCard({
   const reviewsCount = Number(product.reviews || 0).toLocaleString('id-ID');
   const soldCount = Number(product.sold || 0).toLocaleString('id-ID');
   const audience = getProductAudience(product);
+  const discount = getProductDiscountInfo(product);
   const isOutOfStock = stock <= 0;
 
   return (
@@ -93,11 +99,23 @@ export function ProductCard({
           {product.desc || 'Aroma khas dengan ketahanan dan karakter elegan.'}
         </p>
 
-        <div className="mt-4 pt-3 border-t border-[#efece5] flex items-baseline justify-between gap-2">
-          <span className="text-base font-bold text-[#181514] tabular-nums">
-            {formatRupiah(product.price)}
-          </span>
-          <div className="flex items-center gap-1 text-xs text-[#6b655f] tabular-nums shrink-0">
+        <div className="mt-4 pt-3 border-t border-[#efece5] flex items-end justify-between gap-2">
+          <div className="min-w-0">
+            {discount.hasDiscount && discount.originalPrice !== null && (
+              <div className="flex items-center gap-1.5 mb-0.5">
+                <span className="text-[11px] font-bold text-[#9f2f2f] bg-[#fbefee] px-1.5 py-0.5 rounded-md tabular-nums">
+                  -{discount.discountPercent}%
+                </span>
+                <span className="text-xs text-[#8a827a] line-through tabular-nums truncate">
+                  {formatRupiah(discount.originalPrice)}
+                </span>
+              </div>
+            )}
+            <span className="text-base sm:text-lg font-bold text-[#181514] tabular-nums block leading-tight">
+              {formatRupiah(discount.finalPrice)}
+            </span>
+          </div>
+          <div className="flex items-center gap-1 text-xs text-[#6b655f] tabular-nums shrink-0 pb-0.5">
             <Star className="w-3.5 h-3.5 fill-[#8f6c43] text-[#8f6c43] shrink-0" />
             <span className="font-semibold text-[#181514]">{ratingValue}</span>
             <span className="text-[#8a827a]">({reviewsCount})</span>

@@ -25,6 +25,7 @@ import {
   DANA_PAYMENT_METHOD,
   formatPaymentStatusLabel,
   formatRupiah,
+  getProductDiscountInfo,
   getProductStock,
   LIMITS,
   MIDTRANS_PAYMENT_METHOD,
@@ -909,6 +910,7 @@ export function CartCheckoutDrawer({
               <div className="divide-y divide-[#e8e4dc] border-b border-[#e8e4dc]">
                 {items.map((entry) => {
                   const available = getProductStock(entry.product, stockMap);
+                  const discount = getProductDiscountInfo(entry.product);
                   const isOut = available <= 0;
                   const exceeds = entry.quantity > available;
 
@@ -921,8 +923,21 @@ export function CartCheckoutDrawer({
                         <h3 className="font-serif text-lg font-semibold text-[#181514] truncate">
                           {entry.product.name}
                         </h3>
-                        <p className="text-xs text-[#645a56] tabular-nums">
-                          {formatRupiah(entry.product.price)} / botol ·{' '}
+                        <p className="text-xs text-[#645a56] tabular-nums flex flex-wrap items-center gap-x-1.5">
+                          <span className="font-semibold text-[#181514]">
+                            {formatRupiah(discount.finalPrice)}
+                          </span>
+                          {discount.hasDiscount && discount.originalPrice !== null && (
+                            <>
+                              <span className="line-through text-[#9a9289]">
+                                {formatRupiah(discount.originalPrice)}
+                              </span>
+                              <span className="font-semibold text-[#9f2f2f]">
+                                -{discount.discountPercent}%
+                              </span>
+                            </>
+                          )}
+                          <span>/ botol ·</span>
                           <span className={isOut || exceeds ? 'text-[#a33] font-semibold' : ''}>
                             {isOut ? 'Stok Habis (0)' : `Stok: ${available}`}
                           </span>

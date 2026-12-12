@@ -79,7 +79,11 @@
         },
         "price": {
           "type": "number",
-          "description": "Price in IDR"
+          "description": "Selling price in IDR (after discount if discounted)"
+        },
+        "originalPrice": {
+          "type": "number",
+          "description": "Optional original price before discount in IDR"
         },
         "rating": {
           "type": "number",

@@ -4,7 +4,12 @@ import { deleteDoc, doc } from 'firebase/firestore';
 import { FragranceArtwork } from '../../components/FragranceArtwork';
 import { useAuth } from '../../context/AuthContext';
 import { db } from '../../firebase';
-import { formatRupiah, getProductStock, type Product } from '../../types';
+import {
+  formatRupiah,
+  getProductDiscountInfo,
+  getProductStock,
+  type Product,
+} from '../../types';
 
 interface CatalogManagerDrawerProps {
   open: boolean;
@@ -103,6 +108,7 @@ export function CatalogManagerDrawer({
         <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-3 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
           {products.map((product) => {
             const stock = getProductStock(product, stockMap);
+            const discount = getProductDiscountInfo(product);
             const activeImage = photoMap[product.id] ?? product.image;
             const isLocal = product.id.startsWith('local-');
             const canDelete = isLocal || isAdmin;
@@ -124,8 +130,21 @@ export function CatalogManagerDrawer({
                   <p className="font-serif text-base font-semibold text-[#181514] truncate">
                     {product.name}
                   </p>
-                  <p className="text-xs text-[#6b655f] truncate tabular-nums">
-                    {formatRupiah(product.price)} · Stok {stock}
+                  <p className="text-xs text-[#6b655f] truncate tabular-nums flex items-center gap-1.5">
+                    <span className="font-semibold text-[#181514]">
+                      {formatRupiah(discount.finalPrice)}
+                    </span>
+                    {discount.hasDiscount && discount.originalPrice !== null && (
+                      <>
+                        <span className="line-through text-[#9a9289]">
+                          {formatRupiah(discount.originalPrice)}
+                        </span>
+                        <span className="font-semibold text-[#9f2f2f]">
+                          -{discount.discountPercent}%
+                        </span>
+                      </>
+                    )}
+                    <span>· Stok {stock}</span>
                   </p>
                   <p className="text-[11px] text-[#8a827a] truncate mt-0.5">
                     {activeImage ? 'Foto terpasang' : 'Ilustrasi botol'}

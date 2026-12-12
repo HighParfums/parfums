@@ -17,6 +17,7 @@ import { db } from '../firebase';
 import {
   formatPaymentStatusLabel,
   formatRupiah,
+  getProductDiscountInfo,
   getProductStock,
   LIMITS,
   MIDTRANS_PAYMENT_METHOD,
@@ -26,6 +27,7 @@ import {
   type OrderStatus,
   type Product,
 } from '../types';
+import type { ProductPriceOverride } from '../features/catalog-manager';
 import { verifyMidtransStatus } from '../utils/midtrans';
 import { FragranceArtwork } from './FragranceArtwork';
 
@@ -33,6 +35,7 @@ interface AdminPanelProps {
   products: Product[];
   stockMap: Record<string, number>;
   photoMap: Record<string, string>;
+  priceMap: Record<string, ProductPriceOverride>;
   onUpdateStock: (productId: string, stock: number) => void;
   onOpenAddProduct: () => void;
   onOpenEditProduct: (product: Product) => void;
@@ -43,6 +46,7 @@ export function AdminPanel({
   products,
   stockMap,
   photoMap,
+  priceMap,
   onUpdateStock,
   onOpenAddProduct,
   onOpenEditProduct,
@@ -96,7 +100,7 @@ export function AdminPanel({
 
   const handleSeedStarterCatalog = async () => {
     setSeeding(true);
-    const writeStarterBatch = async (includeStock: boolean) => {
+    const writeStarterBatch = async (includeExtras: boolean) => {
       const batch = writeBatch(db);
       STARTER_PRODUCTS.forEach((item) => {
         const ref = doc(db, 'products', item.id);
@@ -115,7 +119,13 @@ export function AdminPanel({
         };
         batch.set(
           ref,
-          includeStock ? { ...baseDoc, stock: Math.max(0, Math.floor(item.stock ?? 15)) } : baseDoc,
+          includeExtras
+            ? {
+                ...baseDoc,
+                stock: Math.max(0, Math.floor(item.stock ?? 15)),
+                originalPrice: Number(item.originalPrice ?? 0),
+              }
+            : baseDoc,
         );
       });
       await batch.commit();
@@ -288,6 +298,12 @@ export function AdminPanel({
           <div className="divide-y divide-[#efece5]">
             {products.map((p) => {
               const currentStock = getProductStock(p, stockMap);
+              const mergedProduct: Product = {
+                ...p,
+                price: priceMap[p.id]?.price ?? p.price,
+                originalPrice: priceMap[p.id]?.originalPrice ?? p.originalPrice,
+              };
+              const discount = getProductDiscountInfo(mergedProduct);
               const activeImage = photoMap[p.id] ?? p.image;
               return (
                 <div
@@ -300,12 +316,25 @@ export function AdminPanel({
                     </div>
                     <div className="min-w-0">
                       <p className="font-semibold text-sm text-[#181514] truncate">{p.name}</p>
-                      <p className="text-xs text-[#6b655f] tabular-nums truncate">
-                        {formatRupiah(p.price)} ·{' '}
+                      <p className="text-xs text-[#6b655f] tabular-nums flex flex-wrap items-center gap-x-1.5">
+                        <span className="font-semibold text-[#181514]">
+                          {formatRupiah(discount.finalPrice)}
+                        </span>
+                        {discount.hasDiscount && discount.originalPrice !== null && (
+                          <>
+                            <span className="line-through text-[#9a9289]">
+                              {formatRupiah(discount.originalPrice)}
+                            </span>
+                            <span className="font-semibold text-[#9f2f2f]">
+                              -{discount.discountPercent}%
+                            </span>
+                          </>
+                        )}
+                        <span>·</span>
                         <span className={currentStock <= 0 ? 'text-[#9f2f2f] font-semibold' : ''}>
                           {currentStock <= 0 ? 'Stok 0 (Habis)' : `Stok ${currentStock}`}
-                        </span>{' '}
-                        · Terjual {p.sold}
+                        </span>
+                        <span>· Terjual {p.sold}</span>
                       </p>
                     </div>
                   </div>

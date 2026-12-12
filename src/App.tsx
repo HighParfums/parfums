@@ -36,9 +36,12 @@ import {
   ProductFormModal,
   readCustomProducts,
   readProductPhotoOverrides,
+  readProductPriceOverrides,
   removeProductPhotoOverride,
   saveProductPhotoOverride,
+  saveProductPriceOverride,
   writeCustomProducts,
+  type ProductPriceOverride,
   type ProductSaveInput,
 } from './features/catalog-manager';
 import { db } from './firebase';
@@ -123,6 +126,9 @@ function Storefront() {
   const [photoOverrides, setPhotoOverrides] = useState<Record<string, string>>(() =>
     readProductPhotoOverrides(),
   );
+  const [priceOverrides, setPriceOverrides] = useState<Record<string, ProductPriceOverride>>(() =>
+    readProductPriceOverrides(),
+  );
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<(typeof CATEGORY_FILTERS)[number]>('Semua');
   const [sortOption, setSortOption] = useState<SortOption>('default');
@@ -185,7 +191,7 @@ function Storefront() {
 
         if (snapshot.empty && isAdmin && !autoSeededRef.current) {
           autoSeededRef.current = true;
-          const seedBatch = async (includeStock: boolean) => {
+          const seedBatch = async (includeExtras: boolean) => {
             const batch = writeBatch(db);
             STARTER_PRODUCTS.forEach((item) => {
               const baseDoc = {
@@ -203,8 +209,12 @@ function Storefront() {
               };
               batch.set(
                 doc(db, 'products', item.id),
-                includeStock
-                  ? { ...baseDoc, stock: Math.max(0, Math.floor(item.stock ?? 15)) }
+                includeExtras
+                  ? {
+                      ...baseDoc,
+                      stock: Math.max(0, Math.floor(item.stock ?? 15)),
+                      originalPrice: Number(item.originalPrice ?? 0),
+                    }
                   : baseDoc,
               );
             });
@@ -268,21 +278,27 @@ function Storefront() {
   const catalogProducts: Product[] = useMemo(() => {
     const mergedMap = new Map<string, Product>();
     baseCatalogProducts.forEach((p) => {
+      const priceOverride = priceOverrides[p.id];
       mergedMap.set(p.id, {
         ...p,
+        price: priceOverride?.price ?? p.price,
+        originalPrice: priceOverride?.originalPrice ?? p.originalPrice,
         image: photoOverrides[p.id] ?? p.image,
       });
     });
     customProducts.forEach((p) => {
       const existing = mergedMap.get(p.id);
+      const priceOverride = priceOverrides[p.id];
       mergedMap.set(p.id, {
         ...(existing ?? p),
         ...p,
+        price: priceOverride?.price ?? p.price,
+        originalPrice: priceOverride?.originalPrice ?? p.originalPrice,
         image: photoOverrides[p.id] ?? p.image ?? existing?.image ?? '',
       });
     });
     return Array.from(mergedMap.values());
-  }, [baseCatalogProducts, customProducts, photoOverrides]);
+  }, [baseCatalogProducts, customProducts, photoOverrides, priceOverrides]);
 
   const activeSelectedProduct = useMemo(() => {
     if (!selectedProduct) return null;
@@ -347,6 +363,14 @@ function Storefront() {
     setPhotoOverrides(next);
   }, []);
 
+  const handleSavePriceOverride = useCallback(
+    (productId: string, override: ProductPriceOverride) => {
+      const next = saveProductPriceOverride(productId, override);
+      setPriceOverrides(next);
+    },
+    [],
+  );
+
   const handleSaveLocalProduct = useCallback((input: ProductSaveInput): string => {
     const id =
       input.id ||
@@ -361,6 +385,7 @@ function Storefront() {
       name: input.name,
       category: input.category,
       price: input.price,
+      originalPrice: input.originalPrice,
       stock: input.stock,
       sold: input.sold,
       tag: input.tag,
@@ -822,6 +847,7 @@ function Storefront() {
           products={firestoreProducts}
           stockMap={stockOverrides}
           photoMap={photoOverrides}
+          priceMap={priceOverrides}
           onUpdateStock={handleUpdateStockOverride}
           onOpenAddProduct={handleOpenAddProduct}
           onOpenEditProduct={handleOpenEditProduct}
@@ -952,6 +978,7 @@ function Storefront() {
             onUpdateStock={handleUpdateStockOverride}
             onSavePhotoOverride={handleSavePhotoOverride}
             onRemovePhotoOverride={handleRemovePhotoOverride}
+            onSavePriceOverride={handleSavePriceOverride}
             onSaveLocalProduct={handleSaveLocalProduct}
             onShowToast={showToast}
           />
