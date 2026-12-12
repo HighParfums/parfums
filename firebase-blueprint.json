@@ -100,8 +100,8 @@
         },
         "image": {
           "type": "string",
-          "description": "Image path or URL",
-          "maxLength": 500
+          "description": "Image path, URL, or compressed image data URI",
+          "maxLength": 150000
         },
         "tag": {
           "type": "string",

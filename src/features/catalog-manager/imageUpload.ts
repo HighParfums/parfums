@@ -1,0 +1,139 @@
+import { LIMITS, type Product } from '../../types';
+
+const CUSTOM_PRODUCTS_STORAGE_KEY = 'high_parfums_custom_products_v1';
+const PRODUCT_PHOTOS_STORAGE_KEY = 'high_parfums_product_photos_v1';
+
+export function stripAudiencePrefix(rawCategory: string): string {
+  return rawCategory.replace(/^(Pria|Wanita|Unisex)\s*[·|-]\s*/i, '').trim();
+}
+
+export function isValidProductImageSource(value: string): boolean {
+  const trimmed = value.trim();
+  if (!trimmed) return true;
+  return (
+    trimmed.startsWith('data:image/') ||
+    trimmed.startsWith('https://') ||
+    trimmed.startsWith('http://') ||
+    trimmed.startsWith('./src/assets/') ||
+    trimmed.startsWith('/src/assets/')
+  );
+}
+
+export async function compressProductImage(file: File): Promise<string> {
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const image = new Image();
+      image.onload = () => resolve(image);
+      image.onerror = () => reject(new Error('Gagal membaca file foto produk.'));
+      image.src = objectUrl;
+    });
+
+    const maxDim = 760;
+    const scale = Math.min(1, maxDim / Math.max(img.width, img.height, 1));
+    const width = Math.max(1, Math.round(img.width * scale));
+    const height = Math.max(1, Math.round(img.height * scale));
+
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      throw new Error('Browser tidak mendukung pemrosesan gambar.');
+    }
+
+    ctx.fillStyle = '#f5f2ed';
+    ctx.fillRect(0, 0, width, height);
+    ctx.drawImage(img, 0, 0, width, height);
+
+    const qualities = [0.8, 0.65, 0.5, 0.38];
+    for (const q of qualities) {
+      const dataUrl = canvas.toDataURL('image/jpeg', q);
+      if (dataUrl.length <= LIMITS.MAX_IMAGE_LENGTH - 500) {
+        return dataUrl;
+      }
+    }
+
+    const fallbackCanvas = document.createElement('canvas');
+    fallbackCanvas.width = Math.max(1, Math.round(width * 0.7));
+    fallbackCanvas.height = Math.max(1, Math.round(height * 0.7));
+    const fCtx = fallbackCanvas.getContext('2d');
+    if (fCtx) {
+      fCtx.fillStyle = '#f5f2ed';
+      fCtx.fillRect(0, 0, fallbackCanvas.width, fallbackCanvas.height);
+      fCtx.drawImage(img, 0, 0, fallbackCanvas.width, fallbackCanvas.height);
+      const smallUrl = fallbackCanvas.toDataURL('image/jpeg', 0.55);
+      if (smallUrl.length <= LIMITS.MAX_IMAGE_LENGTH) {
+        return smallUrl;
+      }
+    }
+
+    throw new Error('Ukuran foto terlalu besar setelah dikompresi. Pilih foto lain.');
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+export function readCustomProducts(): Product[] {
+  try {
+    const raw = window.localStorage.getItem(CUSTOM_PRODUCTS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is Product =>
+        Boolean(item && typeof item === 'object' && typeof (item as Product).id === 'string' && typeof (item as Product).name === 'string'),
+    );
+  } catch {
+    return [];
+  }
+}
+
+export function writeCustomProducts(products: Product[]): void {
+  try {
+    window.localStorage.setItem(CUSTOM_PRODUCTS_STORAGE_KEY, JSON.stringify(products));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function readProductPhotoOverrides(): Record<string, string> {
+  try {
+    const raw = window.localStorage.getItem(PRODUCT_PHOTOS_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object') return {};
+    const out: Record<string, string> = {};
+    for (const [key, value] of Object.entries(parsed)) {
+      if (typeof value === 'string') {
+        out[key] = value;
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+export function saveProductPhotoOverride(productId: string, image: string): Record<string, string> {
+  const current = readProductPhotoOverrides();
+  const next = { ...current, [productId]: image };
+  try {
+    window.localStorage.setItem(PRODUCT_PHOTOS_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage quota errors
+  }
+  return next;
+}
+
+export function removeProductPhotoOverride(productId: string): Record<string, string> {
+  const current = readProductPhotoOverrides();
+  const next = { ...current };
+  delete next[productId];
+  try {
+    window.localStorage.setItem(PRODUCT_PHOTOS_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage quota errors
+  }
+  return next;
+}

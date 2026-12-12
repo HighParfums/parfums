@@ -24,13 +24,13 @@ export function ProductCard({
   const isOutOfStock = stock <= 0;
 
   return (
-    <article className="group bg-[#fffdfa] border border-[#eee6dc] flex flex-col transition-transform duration-200 hover:-translate-y-0.5 hover:shadow-md">
-      <div className="aspect-[4/3] bg-[#efe8df] overflow-hidden relative w-full">
+    <article className="group bg-white border border-[#e4e0d8] rounded-2xl overflow-hidden flex flex-col transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md">
+      <div className="aspect-[4/3] bg-[#f1eee8] overflow-hidden relative w-full">
         <button
           type="button"
           onClick={() => onSelectProduct(product)}
-          className={`w-full h-full block text-left cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#713b45] ${
-            isOutOfStock ? 'opacity-70' : ''
+          className={`w-full h-full block text-left cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#5c2b35] ${
+            isOutOfStock ? 'opacity-65' : ''
           }`}
           aria-label={`Lihat detail dan pesan ${product.name}`}
         >
@@ -41,17 +41,13 @@ export function ProductCard({
           />
         </button>
 
-        <span className="absolute top-3 left-3 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.14em] bg-[#fffdfa]/92 text-[#211b1b] border border-[#e6dbce] pointer-events-none">
-          {isOutOfStock ? 'Stok Habis' : audience}
-        </span>
-
         <button
           type="button"
           onClick={() => onToggleFavorite(product)}
-          className={`absolute top-3 right-3 w-8 h-8 rounded-full border flex items-center justify-center shadow-sm transition-colors cursor-pointer ${
+          className={`absolute top-2.5 right-2.5 w-11 h-11 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
             isFavorite
-              ? 'bg-[#713b45] border-[#713b45] text-white'
-              : 'bg-[#fffdfa]/92 border-[#e6dbce] text-[#713b45] hover:bg-[#f3ebe3]'
+              ? 'bg-[#5c2b35] text-white shadow-sm'
+              : 'bg-white/90 backdrop-blur-sm text-[#5c2b35] hover:bg-white shadow-sm'
           }`}
           aria-label={isFavorite ? `Hapus ${product.name} dari favorit` : `Simpan ${product.name} ke favorit`}
           aria-pressed={isFavorite}
@@ -60,49 +56,53 @@ export function ProductCard({
         </button>
       </div>
 
-      <div className="p-5 flex-1 flex flex-col">
-        <div className="flex items-center justify-between gap-2 text-[11px] uppercase tracking-[0.14em] text-[#827878] font-medium">
-          <span className="text-[#b58a55] font-semibold truncate">
-            {product.category || 'Fragrance'}
+      <div className="p-4 sm:p-5 flex-1 flex flex-col">
+        <div className="flex items-center justify-between gap-2 text-[11px] uppercase tracking-[0.12em] text-[#787169] font-medium">
+          <span className="truncate">
+            <span className="text-[#8f6c43] font-semibold">{audience}</span>
             {product.tag ? ` · ${product.tag}` : ''}
           </span>
           <span
             className={`shrink-0 font-semibold ${
               isOutOfStock
-                ? 'text-[#a33]'
+                ? 'text-[#9f2f2f]'
                 : stock <= 5
-                  ? 'text-[#b45309]'
-                  : 'text-[#426b58]'
+                  ? 'text-[#9a5b13]'
+                  : 'text-[#35634f]'
             }`}
           >
-            {isOutOfStock ? 'Stok: 0' : `Stok: ${stock}`}
+            {isOutOfStock ? 'Stok Habis' : `Stok ${stock}`}
           </span>
         </div>
 
-        <h3 className="mt-2">
+        <h3 className="mt-1.5">
           <button
             type="button"
             onClick={() => onSelectProduct(product)}
-            className="font-serif text-[22px] leading-snug text-[#211b1b] hover:text-[#713b45] font-semibold text-left transition-colors cursor-pointer focus:outline-none focus-visible:underline"
+            className="font-serif text-xl sm:text-[22px] leading-snug text-[#181514] hover:text-[#5c2b35] font-semibold text-left transition-colors cursor-pointer focus:outline-none focus-visible:underline w-full truncate block"
           >
             {product.name}
           </button>
         </h3>
 
-        <p className="text-[13px] text-[#746962] leading-relaxed mt-1.5 line-clamp-2 flex-1">
+        <p className="text-xs text-[#787169] truncate mt-0.5">
+          {product.category || 'Eau de Parfum'}
+        </p>
+
+        <p className="text-[13px] text-[#5b554f] leading-relaxed mt-2 line-clamp-2 flex-1">
           {product.desc || 'Aroma khas dengan ketahanan dan karakter elegan.'}
         </p>
 
-        <div className="mt-4 pt-3 border-t border-[#f2ebe2] flex items-baseline justify-between gap-2">
-          <span className="text-base font-bold text-[#211b1b] tabular-nums">
+        <div className="mt-4 pt-3 border-t border-[#efece5] flex items-baseline justify-between gap-2">
+          <span className="text-base font-bold text-[#181514] tabular-nums">
             {formatRupiah(product.price)}
           </span>
-          <div className="flex items-center gap-1.5 text-xs text-[#746962] tabular-nums">
-            <Star className="w-3.5 h-3.5 fill-[#b58a55] text-[#b58a55] shrink-0" />
-            <span className="font-semibold text-[#211b1b]">{ratingValue}</span>
-            <span className="text-[#827878]">({reviewsCount})</span>
+          <div className="flex items-center gap-1 text-xs text-[#6b655f] tabular-nums shrink-0">
+            <Star className="w-3.5 h-3.5 fill-[#8f6c43] text-[#8f6c43] shrink-0" />
+            <span className="font-semibold text-[#181514]">{ratingValue}</span>
+            <span className="text-[#8a827a]">({reviewsCount})</span>
             <span aria-hidden="true">·</span>
-            <span>Terjual {soldCount}</span>
+            <span>{soldCount} terjual</span>
           </div>
         </div>
       </div>

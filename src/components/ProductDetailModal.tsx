@@ -358,7 +358,7 @@ export function ProductDetailModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#211b1b]/55 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-[#181514]/60 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
       aria-label={`Detail produk ${product.name}`}
@@ -366,14 +366,17 @@ export function ProductDetailModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-3xl max-h-[90vh] overflow-y-auto bg-[#fffdfa] border border-[#e6dbce] shadow-xl flex flex-col">
-        <div className="px-6 py-4 border-b border-[#eee6dc] flex items-center justify-between sticky top-0 bg-[#fffdfa] z-10">
+      <div className="w-full max-w-3xl max-h-[92dvh] overflow-y-auto bg-[#fafaf8] border border-[#e4e0d8] rounded-t-2xl sm:rounded-2xl shadow-2xl flex flex-col">
+        <div className="sm:hidden pt-2.5 pb-1 flex justify-center bg-white shrink-0">
+          <span className="w-10 h-1 rounded-full bg-[#d6d0c6]" aria-hidden="true" />
+        </div>
+        <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-[#e8e4dc] flex items-center justify-between sticky top-0 bg-white z-10">
           <div className="min-w-0">
-            <p className="text-[11px] uppercase tracking-[0.18em] text-[#b58a55] font-semibold truncate">
+            <p className="text-[11px] uppercase tracking-[0.16em] text-[#8f6c43] font-semibold truncate">
               {audience} · {product.category || 'Fragrance'}
               {product.tag ? ` · ${product.tag}` : ''}
             </p>
-            <h2 className="font-serif text-2xl font-semibold text-[#211b1b] truncate">
+            <h2 className="font-serif text-xl sm:text-2xl font-semibold text-[#181514] truncate">
               {product.name}
             </h2>
           </div>
@@ -381,16 +384,16 @@ export function ProductDetailModal({
           <button
             type="button"
             onClick={onClose}
-            className="p-2 text-[#645a56] hover:text-[#211b1b] rounded-md cursor-pointer shrink-0"
+            className="min-w-[44px] min-h-[44px] flex items-center justify-center text-[#5b554f] hover:text-[#181514] hover:bg-[#f3f1ed] rounded-xl cursor-pointer shrink-0"
             aria-label="Tutup detail produk"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <div className="p-6 space-y-8">
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
-            <div className="md:col-span-5 aspect-[4/3] md:aspect-square bg-[#efe8df] border border-[#eee6dc] overflow-hidden relative">
+        <div className="p-4 sm:p-6 space-y-6 sm:space-y-8 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-5 sm:gap-6 items-start">
+            <div className="md:col-span-5 aspect-[4/3] md:aspect-square bg-[#f1eee8] border border-[#e4e0d8] rounded-2xl overflow-hidden relative">
               <div className={`w-full h-full ${isOutOfStock ? 'opacity-70' : ''}`}>
                 <FragranceArtwork
                   name={product.name}
@@ -416,10 +419,10 @@ export function ProductDetailModal({
                     type="button"
                     disabled={favoriteBusy}
                     onClick={() => void onToggleFavorite(product)}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md border transition-colors cursor-pointer disabled:opacity-50 ${
+                    className={`min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl border transition-colors cursor-pointer disabled:opacity-50 ${
                       isFavorite
-                        ? 'bg-[#713b45] text-white border-[#713b45]'
-                        : 'bg-[#faf7f2] text-[#713b45] border-[#e6dbce] hover:bg-[#f3ebe3]'
+                        ? 'bg-[#5c2b35] text-white border-[#5c2b35]'
+                        : 'bg-white text-[#5c2b35] border-[#ded9cf] hover:bg-[#f3f1ed]'
                     }`}
                   >
                     <Heart className={`w-3.5 h-3.5 ${isFavorite ? 'fill-white' : ''}`} />
@@ -427,9 +430,9 @@ export function ProductDetailModal({
                   </button>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2 text-xs text-[#746962] tabular-nums">
-                  <Star className="w-3.5 h-3.5 fill-[#b58a55] text-[#b58a55] shrink-0" />
-                  <span className="font-semibold text-[#211b1b]">{combinedStats.rating}</span>
+                <div className="flex flex-wrap items-center gap-2 text-xs text-[#6b655f] tabular-nums">
+                  <Star className="w-3.5 h-3.5 fill-[#8f6c43] text-[#8f6c43] shrink-0" />
+                  <span className="font-semibold text-[#181514]">{combinedStats.rating}</span>
                   <span>({combinedStats.totalReviews.toLocaleString('id-ID')} ulasan)</span>
                   <span aria-hidden="true">·</span>
                   <span>Terjual {Number(product.sold || 0).toLocaleString('id-ID')}</span>
@@ -437,45 +440,45 @@ export function ProductDetailModal({
                   <span
                     className={`font-semibold ${
                       isOutOfStock
-                        ? 'text-[#a33]'
+                        ? 'text-[#9f2f2f]'
                         : stock <= 5
-                          ? 'text-[#b45309]'
-                          : 'text-[#426b58]'
+                          ? 'text-[#9a5b13]'
+                          : 'text-[#35634f]'
                     }`}
                   >
                     {isOutOfStock ? 'Stok Habis (0)' : `Stok tersedia: ${stock}`}
                   </span>
                 </div>
 
-                <p className="text-sm text-[#5e5552] leading-relaxed pt-1">
+                <p className="text-sm text-[#5b554f] leading-relaxed pt-1">
                   {product.desc || 'Aroma khas dengan ketahanan dan karakter elegan.'}
                 </p>
               </div>
 
-              <div className="bg-[#f7f2ec] border border-[#e6dbce] p-4 space-y-4">
+              <div className="bg-white border border-[#e4e0d8] rounded-2xl p-4 space-y-4">
                 <div className="flex items-center justify-between gap-4">
-                  <span className="text-xs font-semibold text-[#5e5552]">
+                  <span className="text-xs font-semibold text-[#5b554f]">
                     Jumlah (Qty) {isOutOfStock ? '· Stok 0' : `· Maks. ${stock}`}
                   </span>
 
-                  <div className="inline-flex items-center border border-[#e0d5c8] rounded-md bg-white">
+                  <div className="inline-flex items-center border border-[#ded9cf] rounded-xl bg-[#fafaf8]">
                     <button
                       type="button"
                       disabled={isOutOfStock || qty <= 1}
                       onClick={() => setQty((prev) => Math.max(1, prev - 1))}
-                      className="p-2 text-[#211b1b] hover:bg-[#f3ebe3] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                      className="min-w-[44px] min-h-[44px] flex items-center justify-center text-[#181514] hover:bg-[#efece5] rounded-l-xl cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                       aria-label="Kurangi jumlah"
                     >
                       <Minus className="w-3.5 h-3.5" />
                     </button>
-                    <span className="px-4 text-sm font-semibold tabular-nums min-w-[44px] text-center">
+                    <span className="px-3 text-sm font-semibold tabular-nums min-w-[40px] text-center">
                       {isOutOfStock ? 0 : qty}
                     </span>
                     <button
                       type="button"
                       disabled={isOutOfStock || qty >= maxOrderQty}
                       onClick={() => setQty((prev) => Math.min(maxOrderQty, prev + 1))}
-                      className="p-2 text-[#211b1b] hover:bg-[#f3ebe3] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                      className="min-w-[44px] min-h-[44px] flex items-center justify-center text-[#181514] hover:bg-[#efece5] rounded-r-xl cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                       aria-label="Tambah jumlah"
                     >
                       <Plus className="w-3.5 h-3.5" />
@@ -483,17 +486,17 @@ export function ProductDetailModal({
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between text-xs pt-2 border-t border-[#e0d5c8]">
-                  <span className="text-[#645a56]">
+                <div className="flex items-center justify-between text-xs pt-2 border-t border-[#efece5]">
+                  <span className="text-[#6b655f]">
                     Subtotal ({isOutOfStock ? 0 : qty} item)
                   </span>
-                  <span className="text-base font-bold text-[#211b1b] tabular-nums">
+                  <span className="text-base font-bold text-[#181514] tabular-nums">
                     {formatRupiah(isOutOfStock ? 0 : product.price * qty)}
                   </span>
                 </div>
 
                 {isOutOfStock ? (
-                  <div className="bg-[#fdeceb] border border-[#f2c6c2] px-4 py-3 text-xs text-[#8d2f2f] font-medium text-center">
+                  <div className="bg-[#fbefee] border border-[#f2c6c2] rounded-xl px-4 py-3 text-xs text-[#9f2f2f] font-medium text-center">
                     Stok produk sedang kosong (0) sehingga tidak dapat dipesan saat ini.
                   </div>
                 ) : null}
@@ -503,7 +506,7 @@ export function ProductDetailModal({
                     type="button"
                     disabled={isOutOfStock}
                     onClick={() => onAddToCart(product, qty)}
-                    className="inline-flex items-center justify-center gap-2 px-4 py-3 bg-[#fffdfa] border border-[#211b1b] text-[#211b1b] hover:bg-[#f3ebe3] text-xs font-semibold rounded-md transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                    className="min-h-[46px] inline-flex items-center justify-center gap-2 px-4 py-3 bg-[#fafaf8] border border-[#181514] text-[#181514] hover:bg-[#f3f1ed] text-xs font-semibold rounded-xl transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                   >
                     <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
                     <span>{isOutOfStock ? 'Stok Habis' : 'Tambah ke Keranjang'}</span>
@@ -513,7 +516,7 @@ export function ProductDetailModal({
                     type="button"
                     disabled={isOutOfStock}
                     onClick={() => onOrderNow(product, qty)}
-                    className="inline-flex items-center justify-center gap-2 px-4 py-3 bg-[#211b1b] hover:bg-[#713b45] text-white text-xs font-semibold rounded-md transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                    className="min-h-[46px] inline-flex items-center justify-center gap-2 px-4 py-3 bg-[#181514] hover:bg-[#5c2b35] text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                   >
                     <span>{isOutOfStock ? 'Tidak Dapat Dipesan' : 'Pesan Sekarang'}</span>
                   </button>
@@ -535,10 +538,10 @@ export function ProductDetailModal({
 
             <form
               onSubmit={handleSubmitReview}
-              className="bg-[#faf7f2] border border-[#e6dbce] p-4 space-y-3"
+              className="bg-white border border-[#e4e0d8] rounded-2xl p-4 space-y-3"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-[#5e5552]">
+                <span className="text-xs font-semibold text-[#5b554f]">
                   Beri Penilaian
                 </span>
                 <div className="flex items-center gap-1" role="group" aria-label="Pilih rating bintang">
@@ -547,14 +550,14 @@ export function ProductDetailModal({
                       key={starValue}
                       type="button"
                       onClick={() => setRatingInput(starValue)}
-                      className="p-1 cursor-pointer"
+                      className="min-w-[36px] min-h-[36px] flex items-center justify-center cursor-pointer"
                       aria-label={`${starValue} bintang`}
                     >
                       <Star
                         className={`w-4 h-4 ${
                           starValue <= ratingInput
-                            ? 'fill-[#b58a55] text-[#b58a55]'
-                            : 'text-[#cfc4b8]'
+                            ? 'fill-[#8f6c43] text-[#8f6c43]'
+                            : 'text-[#d4cfc6]'
                         }`}
                       />
                     </button>
@@ -572,7 +575,7 @@ export function ProductDetailModal({
                     ? 'Bagikan kesan aroma, ketahanan, dan kemasan parfum ini...'
                     : 'Masuk dengan Google untuk menulis ulasan produk ini'
                 }
-                className="w-full px-3.5 py-2.5 text-sm bg-white border border-[#e6dbce] rounded-md focus:outline-none focus:border-[#b58a55]"
+                className="w-full px-3.5 py-2.5 text-base sm:text-sm bg-[#fafaf8] border border-[#ded9cf] rounded-xl focus:outline-none focus:border-[#5c2b35]"
               />
 
               <div className="space-y-2.5">
@@ -588,16 +591,16 @@ export function ProductDetailModal({
                     type="button"
                     disabled={processingPhoto}
                     onClick={() => fileInputRef.current?.click()}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-[#e0d5c8] hover:bg-[#f3ebe3] text-[#211b1b] text-xs font-semibold rounded-md cursor-pointer disabled:opacity-50"
+                    className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#fafaf8] border border-[#ded9cf] hover:bg-[#f3f1ed] text-[#181514] text-xs font-semibold rounded-xl cursor-pointer disabled:opacity-50"
                   >
-                    <Camera className="w-3.5 h-3.5 text-[#713b45]" />
+                    <Camera className="w-3.5 h-3.5 text-[#5c2b35]" />
                     <span>{processingPhoto ? 'Memproses foto...' : 'Unggah Foto Ulasan'}</span>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => setShowPhotoUrlInput((prev) => !prev)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-[#e0d5c8] hover:bg-[#f3ebe3] text-[#5e5552] text-xs font-medium rounded-md cursor-pointer"
+                    className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#fafaf8] border border-[#ded9cf] hover:bg-[#f3f1ed] text-[#5b554f] text-xs font-medium rounded-xl cursor-pointer"
                   >
                     <ImagePlus className="w-3.5 h-3.5" />
                     <span>Atau URL Foto</span>
@@ -611,12 +614,12 @@ export function ProductDetailModal({
                       value={photoUrlDraft}
                       onChange={(e) => setPhotoUrlDraft(e.target.value)}
                       placeholder="https://contoh.com/foto-parfum.jpg"
-                      className="flex-1 px-3 py-2 text-xs bg-white border border-[#e6dbce] rounded-md focus:outline-none focus:border-[#b58a55]"
+                      className="flex-1 min-h-[44px] px-3.5 py-2 text-base sm:text-xs bg-[#fafaf8] border border-[#ded9cf] rounded-xl focus:outline-none focus:border-[#5c2b35]"
                     />
                     <button
                       type="button"
                       onClick={handleApplyPhotoUrl}
-                      className="px-3.5 py-2 bg-[#211b1b] text-white text-xs font-semibold rounded-md cursor-pointer"
+                      className="min-h-[44px] px-4 py-2 bg-[#181514] text-white text-xs font-semibold rounded-xl cursor-pointer"
                     >
                       Pasang URL
                     </button>
@@ -624,20 +627,20 @@ export function ProductDetailModal({
                 )}
 
                 {photoInput && (
-                  <div className="flex items-center gap-3 bg-white border border-[#e6dbce] p-2.5 rounded-md w-fit">
+                  <div className="flex items-center gap-3 bg-[#fafaf8] border border-[#e4e0d8] p-2.5 rounded-xl w-fit">
                     <img
                       src={photoInput}
                       alt="Pratinjau foto ulasan"
-                      className="w-16 h-16 object-cover rounded border border-[#eee6dc]"
+                      className="w-16 h-16 object-cover rounded-lg border border-[#e4e0d8]"
                     />
                     <div className="space-y-1">
-                      <p className="text-[11px] font-semibold text-[#211b1b]">
+                      <p className="text-[11px] font-semibold text-[#181514]">
                         Foto ulasan terlampir
                       </p>
                       <button
                         type="button"
                         onClick={() => setPhotoInput('')}
-                        className="inline-flex items-center gap-1 text-[11px] text-[#a33] font-semibold hover:underline cursor-pointer"
+                        className="inline-flex items-center gap-1 text-[11px] text-[#9f2f2f] font-semibold hover:underline cursor-pointer"
                       >
                         <X className="w-3 h-3" />
                         <span>Hapus foto</span>
@@ -648,7 +651,7 @@ export function ProductDetailModal({
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                <span className="text-[11px] text-[#746962]">
+                <span className="text-[11px] text-[#6b655f]">
                   {user
                     ? `Mengulas sebagai ${profile?.displayName || user.displayName || user.email}`
                     : 'Login Google diperlukan untuk mengirim ulasan'}
@@ -656,7 +659,7 @@ export function ProductDetailModal({
                 <button
                   type="submit"
                   disabled={submittingReview || processingPhoto}
-                  className="px-4 py-2 bg-[#713b45] hover:bg-[#5c2f38] text-white text-xs font-semibold rounded-md transition-colors cursor-pointer disabled:opacity-50"
+                  className="min-h-[42px] px-4 py-2 bg-[#5c2b35] hover:bg-[#492129] text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer disabled:opacity-50"
                 >
                   {submittingReview ? 'Mengirim...' : user ? 'Kirim Ulasan' : 'Masuk & Ulas'}
                 </button>

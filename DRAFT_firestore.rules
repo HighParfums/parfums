@@ -66,7 +66,7 @@ service cloud.firestore {
         && data.rating is number && data.rating >= 0 && data.rating <= 5
         && data.reviews is int && data.reviews >= 0 && data.reviews <= 100000000
         && data.desc is string && data.desc.size() <= 400
-        && data.image is string && data.image.size() <= 500
+        && data.image is string && data.image.size() <= 150000
         && data.tag is string && data.tag.size() <= 40
         && (!('stock' in data) || (data.stock is int && data.stock >= 0 && data.stock <= 1000000))
         && data.createdAt is timestamp

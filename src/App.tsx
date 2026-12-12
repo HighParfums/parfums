@@ -1,5 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUpRight, Search, X } from 'lucide-react';
+import {
+  ArrowUpRight,
+  Camera,
+  Heart,
+  LayoutGrid,
+  Plus,
+  Search,
+  User as UserIcon,
+  X,
+} from 'lucide-react';
 import {
   collection,
   deleteDoc,
@@ -22,6 +31,16 @@ import { ProductCard } from './components/ProductCard';
 import { ProductDetailModal } from './components/ProductDetailModal';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { HERO_IMAGE_PATH, STARTER_PRODUCTS } from './data/starterProducts';
+import {
+  CatalogManagerDrawer,
+  ProductFormModal,
+  readCustomProducts,
+  readProductPhotoOverrides,
+  removeProductPhotoOverride,
+  saveProductPhotoOverride,
+  writeCustomProducts,
+  type ProductSaveInput,
+} from './features/catalog-manager';
 import { db } from './firebase';
 import {
   getProductStock,
@@ -95,17 +114,24 @@ function writeStoredStockOverrides(map: Record<string, number>) {
 }
 
 function Storefront() {
-  const { user, profile, authReady, isAdmin, authLoading, authError, loginWithGoogle, clearAuthError } =
+  const { user, profile, authReady, isAdmin, authError, loginWithGoogle, clearAuthError } =
     useAuth();
 
   const [firestoreProducts, setFirestoreProducts] = useState<Product[]>([]);
   const [productsLoaded, setProductsLoaded] = useState(false);
+  const [customProducts, setCustomProducts] = useState<Product[]>(() => readCustomProducts());
+  const [photoOverrides, setPhotoOverrides] = useState<Record<string, string>>(() =>
+    readProductPhotoOverrides(),
+  );
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<(typeof CATEGORY_FILTERS)[number]>('Semua');
   const [sortOption, setSortOption] = useState<SortOption>('default');
   const [cart, setCart] = useState<Record<string, number>>({});
   const [cartOpen, setCartOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
+  const [managerOpen, setManagerOpen] = useState(false);
+  const [productFormOpen, setProductFormOpen] = useState(false);
+  const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [favoriteIds, setFavoriteIds] = useState<Set<string>>(() => readStoredFavorites());
   const [favoriteBusy, setFavoriteBusy] = useState(false);
@@ -225,11 +251,35 @@ function Storefront() {
     return unsubscribe;
   }, [authReady, user]);
 
-  const catalogProducts: Product[] = useMemo(() => {
+  const baseCatalogProducts: Product[] = useMemo(() => {
     if (firestoreProducts.length > 0) return firestoreProducts;
     if (!productsLoaded) return STARTER_PRODUCTS;
     return isAdmin ? [] : STARTER_PRODUCTS;
   }, [firestoreProducts, productsLoaded, isAdmin]);
+
+  const catalogProducts: Product[] = useMemo(() => {
+    const mergedMap = new Map<string, Product>();
+    baseCatalogProducts.forEach((p) => {
+      mergedMap.set(p.id, {
+        ...p,
+        image: photoOverrides[p.id] ?? p.image,
+      });
+    });
+    customProducts.forEach((p) => {
+      const existing = mergedMap.get(p.id);
+      mergedMap.set(p.id, {
+        ...(existing ?? p),
+        ...p,
+        image: photoOverrides[p.id] ?? p.image ?? existing?.image ?? '',
+      });
+    });
+    return Array.from(mergedMap.values());
+  }, [baseCatalogProducts, customProducts, photoOverrides]);
+
+  const activeSelectedProduct = useMemo(() => {
+    if (!selectedProduct) return null;
+    return catalogProducts.find((p) => p.id === selectedProduct.id) ?? selectedProduct;
+  }, [catalogProducts, selectedProduct]);
 
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -277,6 +327,70 @@ function Storefront() {
       writeStoredStockOverrides(next);
       return next;
     });
+  }, []);
+
+  const handleSavePhotoOverride = useCallback((productId: string, image: string) => {
+    const next = saveProductPhotoOverride(productId, image);
+    setPhotoOverrides(next);
+  }, []);
+
+  const handleRemovePhotoOverride = useCallback((productId: string) => {
+    const next = removeProductPhotoOverride(productId);
+    setPhotoOverrides(next);
+  }, []);
+
+  const handleSaveLocalProduct = useCallback((input: ProductSaveInput): string => {
+    const id =
+      input.id ||
+      `local-${input.name
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '')
+        .slice(0, 28) || 'parfum'}-${Date.now().toString(36)}`;
+
+    const nextProduct: Product = {
+      id,
+      name: input.name,
+      category: input.category,
+      price: input.price,
+      stock: input.stock,
+      sold: input.sold,
+      tag: input.tag,
+      image: input.image,
+      desc: input.desc,
+      rating: input.rating,
+      reviews: input.reviews,
+    };
+
+    setCustomProducts((prev) => {
+      const idx = prev.findIndex((p) => p.id === id);
+      const next =
+        idx >= 0
+          ? prev.map((item, i) => (i === idx ? nextProduct : item))
+          : [nextProduct, ...prev];
+      writeCustomProducts(next);
+      return next;
+    });
+
+    return id;
+  }, []);
+
+  const handleDeleteLocalProduct = useCallback((productId: string) => {
+    setCustomProducts((prev) => {
+      const next = prev.filter((p) => p.id !== productId);
+      writeCustomProducts(next);
+      return next;
+    });
+  }, []);
+
+  const handleOpenAddProduct = useCallback(() => {
+    setEditingProduct(null);
+    setProductFormOpen(true);
+  }, []);
+
+  const handleOpenEditProduct = useCallback((product: Product) => {
+    setEditingProduct(product);
+    setProductFormOpen(true);
   }, []);
 
   const handleSelectNavbarCategory = useCallback(
@@ -428,16 +542,16 @@ function Storefront() {
     'Akun Saya';
 
   return (
-    <div id="top" className="min-h-screen flex flex-col bg-[#faf7f2] text-[#211b1b]">
+    <div id="top" className="min-h-screen flex flex-col bg-[#fafaf8] text-[#181514] pb-16 md:pb-0">
       {showPromoBanner && (
-        <div className="bg-[#211b1b] text-[#f7eee5] px-4 py-2 text-[11px] tracking-[0.16em] uppercase flex items-center justify-center relative">
-          <span className="text-center truncate pr-6">
+        <div className="bg-[#181514] text-[#f3efe8] px-4 h-9 text-[11px] tracking-[0.12em] flex items-center justify-center relative">
+          <span className="text-center truncate pr-8">
             Complimentary delivery untuk pembelian tertentu · Discover your signature scent
           </span>
           <button
             type="button"
             onClick={() => setShowPromoBanner(false)}
-            className="absolute right-3 p-1 text-[#d9b98f] hover:text-white cursor-pointer"
+            className="absolute right-2 min-w-[36px] min-h-[36px] flex items-center justify-center text-[#c9ab81] hover:text-white cursor-pointer"
             aria-label="Tutup pengumuman"
           >
             <X className="w-3.5 h-3.5" />
@@ -446,58 +560,51 @@ function Storefront() {
       )}
 
       <Navbar
-        user={user}
-        displayName={displayName}
         isAdmin={isAdmin}
         cartCount={cartCount}
-        authLoading={authLoading}
-        onLogin={() => void loginWithGoogle()}
         onOpenAccount={() => setAccountOpen(true)}
         onOpenCart={() => setCartOpen(true)}
         onSelectCategory={handleSelectNavbarCategory}
       />
 
-      <div className="max-w-[1200px] w-full mx-auto px-4 sm:px-6 pt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-[#645a56]">
+      <div className="max-w-[1200px] w-full mx-auto px-4 sm:px-6 pt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-[#6b655f]">
         {!authReady ? (
           <span>Memeriksa sesi akun...</span>
         ) : user ? (
-          <div className="flex flex-wrap items-center gap-2">
-            <span>
-              Masuk sebagai{' '}
-              <strong className="text-[#211b1b]">{displayName}</strong> ({user.email})
-              {isAdmin ? ' · Admin' : ''}
-            </span>
-          </div>
+          <span className="truncate max-w-full">
+            Masuk sebagai <strong className="text-[#181514]">{displayName}</strong>
+            {isAdmin ? ' · Admin' : ''}
+          </span>
         ) : (
-          <span>
-            Masuk dengan Google untuk menyimpan profil pengiriman dan riwayat pesanan.
+          <span className="truncate max-w-full">
+            Masuk dengan Google untuk menyimpan profil & riwayat pesanan.
           </span>
         )}
         <button
           type="button"
           onClick={() => (user ? setAccountOpen(true) : void loginWithGoogle())}
-          className="font-semibold text-[#713b45] hover:underline cursor-pointer"
+          className="font-semibold text-[#5c2b35] hover:underline cursor-pointer whitespace-nowrap shrink-0"
         >
-          {user ? 'Lihat Profil & Pesanan' : 'Masuk Sekarang'}
+          {user ? 'Profil & Pesanan' : 'Masuk Google'}
         </button>
       </div>
 
-      <section className="max-w-[1200px] w-full mx-auto px-4 sm:px-6 mt-5">
-        <div className="rounded-md overflow-hidden bg-gradient-to-r from-[#21191b] via-[#342427] to-[#563d3c] text-white grid grid-cols-1 lg:grid-cols-12 items-stretch">
-          <div className="lg:col-span-6 p-8 sm:p-12 lg:p-16 flex flex-col justify-center">
-            <p className="text-[11px] uppercase tracking-[0.26em] text-[#d9b98f] font-semibold">
+      <section className="max-w-[1200px] w-full mx-auto px-4 sm:px-6 mt-3 sm:mt-5">
+        <div className="rounded-2xl overflow-hidden bg-[#1b1716] text-white grid grid-cols-1 lg:grid-cols-12 items-stretch">
+          <div className="lg:col-span-6 p-6 sm:p-10 lg:p-14 flex flex-col justify-center order-2 lg:order-1">
+            <p className="text-[11px] uppercase tracking-[0.22em] text-[#c9ab81] font-semibold">
               The Art of Fragrance
             </p>
-            <h1 className="font-serif text-4xl sm:text-5xl lg:text-[62px] leading-[1.06] mt-4 text-balance font-normal">
+            <h1 className="font-serif text-[2.15rem] sm:text-5xl lg:text-[56px] leading-[1.06] mt-3 text-balance font-normal">
               Wangi yang bercerita tentangmu.
             </h1>
-            <p className="text-sm text-[#e1d5d0] leading-relaxed mt-5 max-w-md">
-              Temukan aroma istimewa untuk setiap suasana. Koleksi parfum elegan untuk pria dan wanita dengan karakter yang tak mudah dilupakan.
+            <p className="text-sm sm:text-[15px] text-[#dcd6ce] leading-relaxed mt-4 max-w-md">
+              Koleksi parfum terkurasi untuk pria dan wanita dengan karakter elegan untuk setiap suasana.
             </p>
-            <div className="mt-7 flex flex-wrap items-center gap-3">
+            <div className="mt-6 flex flex-wrap items-center gap-2.5">
               <a
                 href="#produk"
-                className="inline-flex items-center gap-2 px-6 py-3.5 bg-[#d4b184] hover:bg-[#dfc19a] text-[#241d1b] text-xs font-bold tracking-wider uppercase rounded-md transition-colors whitespace-nowrap"
+                className="min-h-[44px] inline-flex items-center gap-2 px-5 py-3 bg-[#c9ab81] hover:bg-[#d8be98] text-[#181514] text-xs font-bold tracking-wider uppercase rounded-xl transition-colors whitespace-nowrap"
               >
                 <span>Jelajahi Koleksi</span>
                 <ArrowUpRight className="w-4 h-4" />
@@ -505,21 +612,21 @@ function Storefront() {
               <button
                 type="button"
                 onClick={() => handleSelectNavbarCategory('Pria')}
-                className="px-4 py-3.5 border border-[#d4b184]/40 hover:bg-white/10 text-[#f7eee5] text-xs font-semibold tracking-wider uppercase rounded-md transition-colors cursor-pointer"
+                className="min-h-[44px] px-4 py-3 border border-white/20 hover:bg-white/10 text-[#f3efe8] text-xs font-semibold tracking-wider uppercase rounded-xl transition-colors cursor-pointer"
               >
                 Pria
               </button>
               <button
                 type="button"
                 onClick={() => handleSelectNavbarCategory('Wanita')}
-                className="px-4 py-3.5 border border-[#d4b184]/40 hover:bg-white/10 text-[#f7eee5] text-xs font-semibold tracking-wider uppercase rounded-md transition-colors cursor-pointer"
+                className="min-h-[44px] px-4 py-3 border border-white/20 hover:bg-white/10 text-[#f3efe8] text-xs font-semibold tracking-wider uppercase rounded-xl transition-colors cursor-pointer"
               >
                 Wanita
               </button>
             </div>
           </div>
 
-          <div className="lg:col-span-6 min-h-[260px] lg:min-h-[430px] relative bg-[#2b1f21]">
+          <div className="lg:col-span-6 aspect-[16/10] sm:aspect-[16/9] lg:aspect-auto lg:min-h-[420px] relative bg-[#26201f] order-1 lg:order-2">
             {!heroImgFailed ? (
               <img
                 src={HERO_IMAGE_PATH}
@@ -529,8 +636,8 @@ function Storefront() {
                 className="w-full h-full object-cover"
               />
             ) : (
-              <div className="w-full h-full flex items-center justify-center p-10 bg-gradient-to-br from-[#2d2022] to-[#4a3434]">
-                <span className="font-serif text-3xl text-[#d9b98f] tracking-widest">
+              <div className="w-full h-full flex items-center justify-center p-10 bg-gradient-to-br from-[#26201f] to-[#3f2c2b]">
+                <span className="font-serif text-3xl text-[#c9ab81] tracking-widest">
                   HIGH PARFUMS
                 </span>
               </div>
@@ -539,51 +646,67 @@ function Storefront() {
         </div>
       </section>
 
-      <main className="max-w-[1200px] w-full mx-auto px-4 sm:px-6 pb-20 flex-1">
+      <main className="max-w-[1200px] w-full mx-auto px-4 sm:px-6 pb-16 flex-1">
         <section
           id="tentang"
-          className="grid grid-cols-1 md:grid-cols-2 gap-px bg-[#eee6dc] border border-[#eee6dc] mt-7 mb-14"
+          className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 mt-5 sm:mt-7 mb-10 sm:mb-14"
         >
-          <div className="bg-[#fffdfa] p-6 text-center">
-            <h2 className="font-serif text-xl font-semibold text-[#211b1b]">Aroma Pilihan</h2>
-            <p className="text-xs text-[#746962] mt-1">
-              Koleksi terkurasi untuk pria dan wanita pada aktivitas harian maupun malam
+          <div className="bg-white border border-[#e4e0d8] rounded-2xl p-5 sm:p-6">
+            <h2 className="font-serif text-xl font-semibold text-[#181514]">Aroma Pilihan</h2>
+            <p className="text-xs sm:text-[13px] text-[#6b655f] mt-1 leading-relaxed">
+              Koleksi terkurasi untuk pria dan wanita pada aktivitas harian maupun malam hari.
             </p>
           </div>
-          <div className="bg-[#fffdfa] p-6 text-center">
-            <h2 className="font-serif text-xl font-semibold text-[#211b1b]">Packaging Aman</h2>
-            <p className="text-xs text-[#746962] mt-1">
-              Dikemas rapi dengan pelindung botol sebelum dikirim
+          <div className="bg-white border border-[#e4e0d8] rounded-2xl p-5 sm:p-6">
+            <h2 className="font-serif text-xl font-semibold text-[#181514]">Packaging Aman</h2>
+            <p className="text-xs sm:text-[13px] text-[#6b655f] mt-1 leading-relaxed">
+              Dikemas rapi dengan pelindung botol berlapis sebelum dikirim ke alamatmu.
             </p>
           </div>
         </section>
 
-        <section id="produk" className="space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+        <section id="produk" className="space-y-5">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
             <div>
-              <p className="text-[11px] uppercase tracking-[0.22em] text-[#b58a55] font-semibold">
+              <p className="text-[11px] uppercase tracking-[0.2em] text-[#8f6c43] font-semibold">
                 Our Collection
               </p>
-              <h2 className="font-serif text-3xl sm:text-4xl text-[#211b1b] mt-1">
+              <h2 className="font-serif text-3xl sm:text-4xl text-[#181514] mt-1">
                 Temukan aroma favoritmu
               </h2>
             </div>
-            <p className="text-xs text-[#746962] tabular-nums">
-              {filteredProducts.length} produk ditampilkan
-            </p>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleOpenAddProduct}
+                className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 bg-[#181514] hover:bg-[#5c2b35] text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Tambah Produk & Foto</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setManagerOpen(true)}
+                className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 bg-white border border-[#ded9cf] hover:bg-[#f3f1ed] text-[#181514] text-xs font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Camera className="w-3.5 h-3.5 text-[#5c2b35]" />
+                <span>Kelola Foto ({catalogProducts.length})</span>
+              </button>
+            </div>
           </div>
 
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-2 border-b border-[#eee6dc]">
-            <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-[#e8e4dc]">
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar -mx-4 px-4 sm:mx-0 sm:px-0 sm:flex-wrap">
               {CATEGORY_FILTERS.map((cat) => (
                 <button
                   key={cat}
                   type="button"
                   onClick={() => setCategoryFilter(cat)}
-                  className={`px-3.5 py-2 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`min-h-[40px] px-3.5 py-2 text-xs font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                     categoryFilter === cat
-                      ? 'bg-[#211b1b] text-white'
-                      : 'bg-[#fffdfa] text-[#5e5552] border border-[#eee6dc] hover:text-[#211b1b]'
+                      ? 'bg-[#181514] text-white'
+                      : 'bg-white text-[#5b554f] border border-[#e4e0d8] hover:text-[#181514]'
                   }`}
                 >
                   {cat === 'Favorit' && favoriteIds.size > 0
@@ -593,15 +716,15 @@ function Storefront() {
               ))}
             </div>
 
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+            <div className="grid grid-cols-1 sm:flex items-center gap-2.5">
               <div className="relative">
-                <Search className="w-3.5 h-3.5 text-[#827878] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Search className="w-4 h-4 text-[#787169] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="search"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Cari nama parfum..."
-                  className="w-full sm:w-56 pl-9 pr-3 py-2 text-xs bg-[#fffdfa] border border-[#eee6dc] rounded-md focus:outline-none focus:border-[#b58a55]"
+                  className="w-full sm:w-56 min-h-[44px] pl-10 pr-3.5 py-2 text-base sm:text-xs bg-white border border-[#e4e0d8] rounded-xl focus:outline-none focus:border-[#5c2b35]"
                 />
               </div>
 
@@ -609,7 +732,7 @@ function Storefront() {
                 value={sortOption}
                 onChange={(e) => setSortOption(e.target.value as SortOption)}
                 aria-label="Urutkan produk"
-                className="px-3.5 py-2 text-xs bg-[#fffdfa] border border-[#eee6dc] rounded-md text-[#5e5552] focus:outline-none focus:border-[#b58a55]"
+                className="w-full sm:w-auto min-h-[44px] px-3.5 py-2 text-base sm:text-xs bg-white border border-[#e4e0d8] rounded-xl text-[#3f3a36] focus:outline-none focus:border-[#5c2b35]"
               >
                 <option value="default">Urutkan produk</option>
                 <option value="sold">Paling banyak terjual</option>
@@ -620,21 +743,34 @@ function Storefront() {
             </div>
           </div>
 
+          <div className="flex items-center justify-between text-xs text-[#6b655f] tabular-nums">
+            <span>{filteredProducts.length} produk ditampilkan</span>
+            {categoryFilter !== 'Semua' && (
+              <button
+                type="button"
+                onClick={() => setCategoryFilter('Semua')}
+                className="font-semibold text-[#5c2b35] hover:underline cursor-pointer"
+              >
+                Reset filter
+              </button>
+            )}
+          </div>
+
           {filteredProducts.length === 0 ? (
-            <div className="bg-[#fffdfa] border border-[#eee6dc] p-10 text-center space-y-2">
-              <p className="font-serif text-2xl text-[#211b1b]">
+            <div className="bg-white border border-[#e4e0d8] rounded-2xl p-8 sm:p-10 text-center space-y-2">
+              <p className="font-serif text-2xl text-[#181514]">
                 {categoryFilter === 'Favorit'
                   ? 'Belum ada parfum favorit'
                   : 'Produk tidak ditemukan'}
               </p>
-              <p className="text-xs text-[#746962]">
+              <p className="text-xs text-[#6b655f]">
                 {categoryFilter === 'Favorit'
-                  ? 'Klik ikon hati pada kartu parfum atau halaman detail untuk menyimpannya di sini.'
+                  ? 'Ketuk ikon hati pada kartu parfum untuk menyimpannya di sini.'
                   : 'Coba ubah kata kunci pencarian atau pilih kategori aroma lain.'}
               </p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
               {filteredProducts.map((product) => (
                 <ProductCard
                   key={product.id}
@@ -652,26 +788,78 @@ function Storefront() {
         <AdminPanel
           products={firestoreProducts}
           stockMap={stockOverrides}
+          photoMap={photoOverrides}
           onUpdateStock={handleUpdateStockOverride}
+          onOpenAddProduct={handleOpenAddProduct}
+          onOpenEditProduct={handleOpenEditProduct}
           onShowToast={showToast}
         />
       </main>
 
-      <footer className="bg-[#211b1b] text-[#e9ddd2] py-10 px-6 text-center">
+      <footer className="bg-[#181514] text-[#e8e2d9] py-10 px-4 sm:px-6 text-center">
         <div className="max-w-[1200px] mx-auto space-y-2">
           <p className="font-serif text-2xl font-bold tracking-[0.14em]">
             High Parfums
           </p>
-          <p className="text-xs text-[#b6a8a0]">
+          <p className="text-xs text-[#a9a196]">
             Find a scent that feels like you. © 2026 High Parfums
           </p>
         </div>
       </footer>
 
+      {/* Mobile Bottom Navigation Bar */}
+      <nav
+        aria-label="Navigasi cepat mobile"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-30 h-14 bg-[#fafaf8]/95 backdrop-blur-md border-t border-[#e4e0d8] grid grid-cols-4 items-center pb-[env(safe-area-inset-bottom)]"
+      >
+        <button
+          type="button"
+          onClick={() => handleSelectNavbarCategory('Semua')}
+          className={`h-full flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
+            categoryFilter !== 'Favorit' ? 'text-[#181514]' : 'text-[#787169]'
+          }`}
+        >
+          <LayoutGrid className="w-[18px] h-[18px]" />
+          <span className="text-[10px] font-semibold">Koleksi</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setCategoryFilter('Favorit');
+            document.getElementById('produk')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }}
+          className={`h-full flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
+            categoryFilter === 'Favorit' ? 'text-[#5c2b35]' : 'text-[#787169]'
+          }`}
+        >
+          <Heart className={`w-[18px] h-[18px] ${categoryFilter === 'Favorit' ? 'fill-[#5c2b35]' : ''}`} />
+          <span className="text-[10px] font-semibold">Favorit</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={handleOpenAddProduct}
+          className="h-full flex flex-col items-center justify-center gap-0.5 text-[#5c2b35] cursor-pointer"
+        >
+          <Plus className="w-[18px] h-[18px]" />
+          <span className="text-[10px] font-semibold">Tambah</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setAccountOpen(true)}
+          className="h-full flex flex-col items-center justify-center gap-0.5 text-[#787169] hover:text-[#181514] cursor-pointer"
+        >
+          <UserIcon className="w-[18px] h-[18px]" />
+          <span className="text-[10px] font-semibold">Akun</span>
+        </button>
+      </nav>
+
       <ProductDetailModal
-        product={selectedProduct}
-        stock={selectedProduct ? getProductStock(selectedProduct, stockOverrides) : 0}
-        isFavorite={selectedProduct ? favoriteIds.has(selectedProduct.id) : false}
+        product={activeSelectedProduct}
+        stock={activeSelectedProduct ? getProductStock(activeSelectedProduct, stockOverrides) : 0}
+        isFavorite={activeSelectedProduct ? favoriteIds.has(activeSelectedProduct.id) : false}
         favoriteBusy={favoriteBusy}
         onClose={() => setSelectedProduct(null)}
         onAddToCart={handleAddToCart}
@@ -697,10 +885,42 @@ function Storefront() {
         onShowToast={showToast}
       />
 
+      <CatalogManagerDrawer
+        open={managerOpen}
+        products={catalogProducts}
+        stockMap={stockOverrides}
+        photoMap={photoOverrides}
+        onClose={() => setManagerOpen(false)}
+        onAddNew={() => {
+          setManagerOpen(false);
+          handleOpenAddProduct();
+        }}
+        onEditProduct={(product) => {
+          setManagerOpen(false);
+          handleOpenEditProduct(product);
+        }}
+        onDeleteLocalProduct={handleDeleteLocalProduct}
+        onRemovePhotoOverride={handleRemovePhotoOverride}
+        onShowToast={showToast}
+      />
+
+      <ProductFormModal
+        open={productFormOpen}
+        initialProduct={editingProduct}
+        stockMap={stockOverrides}
+        photoMap={photoOverrides}
+        onClose={() => setProductFormOpen(false)}
+        onUpdateStock={handleUpdateStockOverride}
+        onSavePhotoOverride={handleSavePhotoOverride}
+        onRemovePhotoOverride={handleRemovePhotoOverride}
+        onSaveLocalProduct={handleSaveLocalProduct}
+        onShowToast={showToast}
+      />
+
       {toastMessage && (
         <div
           role="status"
-          className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 bg-[#211b1b] text-white px-5 py-2.5 rounded-md text-xs font-medium shadow-lg max-w-[90vw] text-center"
+          className="fixed bottom-18 md:bottom-6 left-1/2 -translate-x-1/2 z-50 bg-[#181514] text-white px-5 py-2.5 rounded-xl text-xs font-medium shadow-lg max-w-[90vw] text-center"
         >
           {toastMessage}
         </div>

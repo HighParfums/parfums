@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Edit3, PackageCheck, Plus, RefreshCw, Sparkles, Trash2 } from 'lucide-react';
 import {
-  addDoc,
   collection,
   deleteDoc,
   doc,
@@ -18,7 +17,6 @@ import { db } from '../firebase';
 import {
   formatPaymentStatusLabel,
   formatRupiah,
-  getProductAudience,
   getProductStock,
   LIMITS,
   MIDTRANS_PAYMENT_METHOD,
@@ -29,37 +27,29 @@ import {
   type Product,
 } from '../types';
 import { verifyMidtransStatus } from '../utils/midtrans';
+import { FragranceArtwork } from './FragranceArtwork';
 
 interface AdminPanelProps {
   products: Product[];
   stockMap: Record<string, number>;
+  photoMap: Record<string, string>;
   onUpdateStock: (productId: string, stock: number) => void;
+  onOpenAddProduct: () => void;
+  onOpenEditProduct: (product: Product) => void;
   onShowToast: (message: string) => void;
-}
-
-function stripAudiencePrefix(rawCategory: string): string {
-  return rawCategory.replace(/^(Pria|Wanita|Unisex)\s*[·|-]\s*/i, '').trim();
 }
 
 export function AdminPanel({
   products,
   stockMap,
+  photoMap,
   onUpdateStock,
+  onOpenAddProduct,
+  onOpenEditProduct,
   onShowToast,
 }: AdminPanelProps) {
   const { user, isAdmin } = useAuth();
   const [activeTab, setActiveTab] = useState<'catalog' | 'orders'>('catalog');
-  const [editId, setEditId] = useState<string>('');
-  const [name, setName] = useState('');
-  const [audience, setAudience] = useState<'Wanita' | 'Pria' | 'Unisex'>('Wanita');
-  const [category, setCategory] = useState('');
-  const [price, setPrice] = useState('');
-  const [stock, setStock] = useState('15');
-  const [sold, setSold] = useState('0');
-  const [tag, setTag] = useState('Collection');
-  const [image, setImage] = useState('');
-  const [desc, setDesc] = useState('');
-  const [saving, setSaving] = useState(false);
   const [seeding, setSeeding] = useState(false);
   const [syncingOrderId, setSyncingOrderId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -93,124 +83,10 @@ export function AdminPanel({
 
   if (!isAdmin) return null;
 
-  const resetForm = () => {
-    setEditId('');
-    setName('');
-    setAudience('Wanita');
-    setCategory('');
-    setPrice('');
-    setStock('15');
-    setSold('0');
-    setTag('Collection');
-    setImage('');
-    setDesc('');
-  };
-
-  const handleEdit = (p: Product) => {
-    setEditId(p.id);
-    setName(p.name || '');
-    setAudience(getProductAudience(p));
-    setCategory(stripAudiencePrefix(p.category || ''));
-    setPrice(String(p.price ?? 0));
-    setStock(String(getProductStock(p, stockMap)));
-    setSold(String(p.sold ?? 0));
-    setTag(p.tag || 'Collection');
-    setImage(p.image || '');
-    setDesc(p.desc || '');
-  };
-
-  const handleSaveProduct = async (event: React.FormEvent) => {
-    event.preventDefault();
-    const cleanName = sanitizeText(name, LIMITS.MAX_NAME_LENGTH);
-    const aromaPart = stripAudiencePrefix(category || 'Eau de Parfum') || 'Eau de Parfum';
-    const cleanCategory = sanitizeText(`${audience} · ${aromaPart}`, LIMITS.MAX_CATEGORY_LENGTH);
-    const cleanPrice = Number(price);
-    const cleanStock = Math.max(0, Math.min(1000000, Math.floor(Number(stock) || 0)));
-    const cleanSold = Math.max(0, Math.floor(Number(sold) || 0));
-    const cleanTag = sanitizeText(
-      cleanStock === 0 ? 'Stok Habis' : tag === 'Stok Habis' ? 'Collection' : tag || 'Collection',
-      LIMITS.MAX_TAG_LENGTH,
-    );
-    const cleanImage = sanitizeText(image, LIMITS.MAX_IMAGE_LENGTH);
-    const cleanDesc = sanitizeText(desc, LIMITS.MAX_DESC_LENGTH);
-
-    if (!cleanName || !Number.isFinite(cleanPrice) || cleanPrice < 0) {
-      onShowToast('Periksa nama dan harga produk.');
-      return;
-    }
-
-    setSaving(true);
-    try {
-      if (editId) {
-        const old = products.find((p) => p.id === editId);
-        const baseUpdate = {
-          name: cleanName,
-          category: cleanCategory,
-          price: cleanPrice,
-          sold: cleanSold,
-          rating: Number(old?.rating ?? 5),
-          reviews: Math.max(0, Math.floor(Number(old?.reviews ?? 0))),
-          tag: cleanTag,
-          image: cleanImage,
-          desc: cleanDesc,
-          updatedAt: serverTimestamp(),
-        };
-
-        try {
-          await updateDoc(doc(db, 'products', editId), {
-            ...baseUpdate,
-            stock: cleanStock,
-          });
-        } catch {
-          await updateDoc(doc(db, 'products', editId), baseUpdate);
-        }
-        onUpdateStock(editId, cleanStock);
-        onShowToast('Produk & stok berhasil diperbarui.');
-      } else {
-        const baseCreate = {
-          name: cleanName,
-          category: cleanCategory,
-          price: cleanPrice,
-          sold: cleanSold,
-          rating: 5,
-          reviews: 0,
-          tag: cleanTag,
-          image: cleanImage,
-          desc: cleanDesc,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        };
-
-        let createdId = '';
-        try {
-          const ref = await addDoc(collection(db, 'products'), {
-            ...baseCreate,
-            stock: cleanStock,
-          });
-          createdId = ref.id;
-        } catch {
-          const ref = await addDoc(collection(db, 'products'), baseCreate);
-          createdId = ref.id;
-        }
-        if (createdId) {
-          onUpdateStock(createdId, cleanStock);
-        }
-        onShowToast('Produk baru berhasil ditambahkan.');
-      }
-      resetForm();
-    } catch (error) {
-      console.error('Gagal menyimpan produk:', error);
-      onShowToast('Gagal menyimpan produk ke Firestore.');
-    } finally {
-      setSaving(false);
-    }
-  };
-
   const handleDeleteProduct = async (productId: string) => {
     try {
       await deleteDoc(doc(db, 'products', productId));
       setConfirmDeleteId(null);
-      if (editId === productId) resetForm();
       onShowToast('Produk dihapus dari katalog.');
     } catch (error) {
       console.error('Gagal menghapus produk:', error);
@@ -325,29 +201,29 @@ export function AdminPanel({
   return (
     <section
       id="admin"
-      className="mt-16 bg-[#f2ebe3] border border-[#e6dbce] p-6 sm:p-8 space-y-6"
+      className="mt-14 bg-[#f3f1ed] border border-[#e4e0d8] rounded-2xl p-4 sm:p-8 space-y-6"
     >
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <p className="text-[11px] uppercase tracking-[0.18em] text-[#b58a55] font-semibold">
+          <p className="text-[11px] uppercase tracking-[0.16em] text-[#8f6c43] font-semibold">
             Store Management
           </p>
-          <h2 className="font-serif text-3xl text-[#211b1b] mt-1">
+          <h2 className="font-serif text-2xl sm:text-3xl text-[#181514] mt-1">
             Panel Admin Toko
           </h2>
-          <p className="text-xs text-[#645a56] mt-1">
-            Kelola katalog parfum, kategori pria/wanita, stok, dan pantau pesanan pelanggan secara langsung.
+          <p className="text-xs text-[#5b554f] mt-1">
+            Kelola katalog parfum, foto produk, stok, dan pesanan pelanggan secara langsung.
           </p>
         </div>
 
-        <div className="inline-flex p-1 bg-[#e8dfd5] rounded-md self-start">
+        <div className="inline-flex p-1 bg-[#e6e2da] rounded-xl self-start">
           <button
             type="button"
             onClick={() => setActiveTab('catalog')}
-            className={`px-4 py-2 text-xs font-semibold rounded transition-colors cursor-pointer whitespace-nowrap ${
+            className={`min-h-[40px] px-4 py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
               activeTab === 'catalog'
-                ? 'bg-[#fffdfa] text-[#211b1b] shadow-sm'
-                : 'text-[#645a56] hover:text-[#211b1b]'
+                ? 'bg-white text-[#181514] shadow-sm'
+                : 'text-[#5b554f] hover:text-[#181514]'
             }`}
           >
             Katalog ({products.length})
@@ -355,10 +231,10 @@ export function AdminPanel({
           <button
             type="button"
             onClick={() => setActiveTab('orders')}
-            className={`px-4 py-2 text-xs font-semibold rounded transition-colors cursor-pointer whitespace-nowrap ${
+            className={`min-h-[40px] px-4 py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
               activeTab === 'orders'
-                ? 'bg-[#fffdfa] text-[#211b1b] shadow-sm'
-                : 'text-[#645a56] hover:text-[#211b1b]'
+                ? 'bg-white text-[#181514] shadow-sm'
+                : 'text-[#5b554f] hover:text-[#181514]'
             }`}
           >
             Pesanan Masuk
@@ -367,14 +243,14 @@ export function AdminPanel({
       </div>
 
       {activeTab === 'catalog' ? (
-        <div className="bg-[#fffdfa] border border-[#e6dbce] p-6 space-y-6">
+        <div className="bg-white border border-[#e4e0d8] rounded-xl p-4 sm:p-6 space-y-5">
           {products.length === 0 && (
-            <div className="bg-[#f7f2ec] border border-[#e6dbce] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="bg-[#f7f5f0] border border-[#e4e0d8] rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <p className="text-sm font-semibold text-[#211b1b]">
+                <p className="text-sm font-semibold text-[#181514]">
                   Katalog Firestore masih kosong
                 </p>
-                <p className="text-xs text-[#645a56]">
+                <p className="text-xs text-[#5b554f]">
                   Isi database dengan 8 koleksi parfum awal High Parfums atau tambahkan secara manual.
                 </p>
               </div>
@@ -382,7 +258,7 @@ export function AdminPanel({
                 type="button"
                 disabled={seeding}
                 onClick={() => void handleSeedStarterCatalog()}
-                className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#713b45] hover:bg-[#5c2f38] text-white text-xs font-semibold rounded-md cursor-pointer shrink-0 disabled:opacity-50"
+                className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-[#5c2b35] hover:bg-[#492129] text-white text-xs font-semibold rounded-xl cursor-pointer shrink-0 disabled:opacity-50"
               >
                 <Sparkles className="w-3.5 h-3.5" />
                 <span>{seeding ? 'Menyiapkan...' : 'Muat Katalog Awal'}</span>
@@ -390,184 +266,58 @@ export function AdminPanel({
             </div>
           )}
 
-          <form onSubmit={handleSaveProduct} className="space-y-4">
-            <h3 className="font-serif text-xl font-semibold text-[#211b1b]">
-              {editId ? 'Edit Parfum' : 'Tambah Parfum Baru'}
-            </h3>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              <label className="block space-y-1">
-                <span className="text-xs font-semibold text-[#5e5552]">Nama Parfum</span>
-                <input
-                  type="text"
-                  required
-                  maxLength={LIMITS.MAX_NAME_LENGTH}
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="Contoh: Velvet Rose"
-                  className="w-full px-3.5 py-2.5 text-sm bg-white border border-[#e6dbce] rounded-md focus:outline-none focus:border-[#b58a55]"
-                />
-              </label>
-
-              <div className="grid grid-cols-2 gap-3">
-                <label className="block space-y-1">
-                  <span className="text-xs font-semibold text-[#5e5552]">Target Kategori</span>
-                  <select
-                    value={audience}
-                    onChange={(e) => setAudience(e.target.value as 'Wanita' | 'Pria' | 'Unisex')}
-                    className="w-full px-3.5 py-2.5 text-sm bg-white border border-[#e6dbce] rounded-md focus:outline-none focus:border-[#b58a55]"
-                  >
-                    <option value="Wanita">Wanita</option>
-                    <option value="Pria">Pria</option>
-                    <option value="Unisex">Unisex</option>
-                  </select>
-                </label>
-
-                <label className="block space-y-1">
-                  <span className="text-xs font-semibold text-[#5e5552]">Jenis Aroma</span>
-                  <input
-                    type="text"
-                    maxLength={LIMITS.MAX_CATEGORY_LENGTH}
-                    value={category}
-                    onChange={(e) => setCategory(e.target.value)}
-                    placeholder="Floral · EDP"
-                    className="w-full px-3.5 py-2.5 text-sm bg-white border border-[#e6dbce] rounded-md focus:outline-none focus:border-[#b58a55]"
-                  />
-                </label>
-              </div>
-
-              <label className="block space-y-1">
-                <span className="text-xs font-semibold text-[#5e5552]">Harga (IDR)</span>
-                <input
-                  type="number"
-                  required
-                  min={0}
-                  value={price}
-                  onChange={(e) => setPrice(e.target.value)}
-                  placeholder="189000"
-                  className="w-full px-3.5 py-2.5 text-sm bg-white border border-[#e6dbce] rounded-md focus:outline-none focus:border-[#b58a55]"
-                />
-              </label>
-
-              <div className="grid grid-cols-3 gap-2.5">
-                <label className="block space-y-1">
-                  <span className="text-xs font-semibold text-[#5e5552]">Stok</span>
-                  <input
-                    type="number"
-                    min={0}
-                    max={1000000}
-                    value={stock}
-                    onChange={(e) => setStock(e.target.value)}
-                    className="w-full px-3 py-2.5 text-sm bg-white border border-[#e6dbce] rounded-md focus:outline-none focus:border-[#b58a55]"
-                  />
-                </label>
-
-                <label className="block space-y-1">
-                  <span className="text-xs font-semibold text-[#5e5552]">Terjual</span>
-                  <input
-                    type="number"
-                    min={0}
-                    value={sold}
-                    onChange={(e) => setSold(e.target.value)}
-                    className="w-full px-3 py-2.5 text-sm bg-white border border-[#e6dbce] rounded-md focus:outline-none focus:border-[#b58a55]"
-                  />
-                </label>
-
-                <label className="block space-y-1">
-                  <span className="text-xs font-semibold text-[#5e5552]">Label</span>
-                  <input
-                    type="text"
-                    maxLength={LIMITS.MAX_TAG_LENGTH}
-                    value={tag}
-                    onChange={(e) => setTag(e.target.value)}
-                    placeholder="Best seller"
-                    className="w-full px-3 py-2.5 text-sm bg-white border border-[#e6dbce] rounded-md focus:outline-none focus:border-[#b58a55]"
-                  />
-                </label>
-              </div>
-
-              <label className="block space-y-1 sm:col-span-2">
-                <span className="text-xs font-semibold text-[#5e5552]">
-                  URL Foto Produk (opsional)
-                </span>
-                <input
-                  type="text"
-                  maxLength={LIMITS.MAX_IMAGE_LENGTH}
-                  value={image}
-                  onChange={(e) => setImage(e.target.value)}
-                  placeholder="https://... atau kosongkan untuk ilustrasi botol bawaan"
-                  className="w-full px-3.5 py-2.5 text-sm bg-white border border-[#e6dbce] rounded-md focus:outline-none focus:border-[#b58a55]"
-                />
-              </label>
-
-              <label className="block space-y-1 sm:col-span-2">
-                <span className="text-xs font-semibold text-[#5e5552]">Deskripsi Singkat</span>
-                <textarea
-                  rows={2}
-                  maxLength={LIMITS.MAX_DESC_LENGTH}
-                  value={desc}
-                  onChange={(e) => setDesc(e.target.value)}
-                  placeholder="Deskripsikan karakter aroma parfum"
-                  className="w-full px-3.5 py-2.5 text-sm bg-white border border-[#e6dbce] rounded-md focus:outline-none focus:border-[#b58a55]"
-                />
-              </label>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[#efece5]">
+            <div>
+              <h3 className="font-serif text-xl font-semibold text-[#181514]">
+                Daftar Produk Firestore
+              </h3>
+              <p className="text-xs text-[#6b655f]">
+                Klik Tambah atau Edit untuk mengunggah foto dan memperbarui rincian produk.
+              </p>
             </div>
+            <button
+              type="button"
+              onClick={onOpenAddProduct}
+              className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-[#181514] hover:bg-[#5c2b35] text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer shrink-0"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Tambah Produk & Foto</span>
+            </button>
+          </div>
 
-            <div className="flex flex-wrap items-center gap-2.5">
-              <button
-                type="submit"
-                disabled={saving}
-                className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#211b1b] hover:bg-[#713b45] text-white text-xs font-semibold rounded-md transition-colors cursor-pointer disabled:opacity-50"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>
-                  {saving
-                    ? 'Menyimpan...'
-                    : editId
-                      ? 'Simpan Perubahan'
-                      : 'Simpan Produk'}
-                </span>
-              </button>
-
-              {editId && (
-                <button
-                  type="button"
-                  onClick={resetForm}
-                  className="px-4 py-2.5 bg-[#f3ebe3] text-[#713b45] text-xs font-semibold rounded-md cursor-pointer"
-                >
-                  Batal Edit
-                </button>
-              )}
-            </div>
-          </form>
-
-          <div className="pt-4 border-t border-[#eee6dc] divide-y divide-[#eee6dc]">
+          <div className="divide-y divide-[#efece5]">
             {products.map((p) => {
               const currentStock = getProductStock(p, stockMap);
+              const activeImage = photoMap[p.id] ?? p.image;
               return (
                 <div
                   key={p.id}
                   className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                 >
-                  <div className="min-w-0">
-                    <p className="font-semibold text-sm text-[#211b1b] truncate">{p.name}</p>
-                    <p className="text-xs text-[#746962] tabular-nums">
-                      {formatRupiah(p.price)} · {p.category} ·{' '}
-                      <span className={currentStock <= 0 ? 'text-[#a33] font-semibold' : ''}>
-                        {currentStock <= 0 ? 'Stok: 0 (Habis)' : `Stok: ${currentStock}`}
-                      </span>{' '}
-                      · Terjual {p.sold}
-                    </p>
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-12 h-12 rounded-lg overflow-hidden bg-[#f1eee8] border border-[#e4e0d8] shrink-0">
+                      <FragranceArtwork name={p.name} category={p.category} image={activeImage} />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="font-semibold text-sm text-[#181514] truncate">{p.name}</p>
+                      <p className="text-xs text-[#6b655f] tabular-nums truncate">
+                        {formatRupiah(p.price)} ·{' '}
+                        <span className={currentStock <= 0 ? 'text-[#9f2f2f] font-semibold' : ''}>
+                          {currentStock <= 0 ? 'Stok 0 (Habis)' : `Stok ${currentStock}`}
+                        </span>{' '}
+                        · Terjual {p.sold}
+                      </p>
+                    </div>
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0">
                     <button
                       type="button"
-                      onClick={() => handleEdit(p)}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-[#713b45] bg-[#f3ebe3] hover:bg-[#e8dcd0] rounded-md cursor-pointer"
+                      onClick={() => onOpenEditProduct(p)}
+                      className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#5c2b35] bg-[#f4ecee] hover:bg-[#ebd9de] rounded-lg cursor-pointer"
                     >
                       <Edit3 className="w-3.5 h-3.5" />
-                      <span>Edit</span>
+                      <span>Edit & Foto</span>
                     </button>
 
                     {confirmDeleteId === p.id ? (
@@ -575,14 +325,14 @@ export function AdminPanel({
                         <button
                           type="button"
                           onClick={() => void handleDeleteProduct(p.id)}
-                          className="px-3 py-1.5 text-xs font-semibold text-white bg-[#a33] rounded-md cursor-pointer"
+                          className="min-h-[40px] px-3 py-2 text-xs font-semibold text-white bg-[#a33] rounded-lg cursor-pointer"
                         >
-                          Konfirmasi Hapus
+                          Konfirmasi
                         </button>
                         <button
                           type="button"
                           onClick={() => setConfirmDeleteId(null)}
-                          className="px-2.5 py-1.5 text-xs text-[#645a56] bg-[#faf7f2] border border-[#e6dbce] rounded-md cursor-pointer"
+                          className="min-h-[40px] px-2.5 py-2 text-xs text-[#5b554f] bg-[#fafaf8] border border-[#e4e0d8] rounded-lg cursor-pointer"
                         >
                           Batal
                         </button>
@@ -591,7 +341,7 @@ export function AdminPanel({
                       <button
                         type="button"
                         onClick={() => setConfirmDeleteId(p.id)}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-[#a33] bg-[#f8e9e7] hover:bg-[#f2dad7] rounded-md cursor-pointer"
+                        className="min-h-[40px] inline-flex items-center gap-1 px-3 py-2 text-xs font-semibold text-[#9f2f2f] bg-[#fbefee] hover:bg-[#f6dfdd] rounded-lg cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                         <span>Hapus</span>
@@ -604,36 +354,36 @@ export function AdminPanel({
           </div>
         </div>
       ) : (
-        <div className="bg-[#fffdfa] border border-[#e6dbce] p-6 space-y-4">
+        <div className="bg-white border border-[#e4e0d8] rounded-xl p-4 sm:p-6 space-y-4">
           <div className="flex items-center justify-between">
-            <h3 className="font-serif text-xl font-semibold text-[#211b1b] flex items-center gap-2">
-              <PackageCheck className="w-4 h-4 text-[#b58a55]" />
+            <h3 className="font-serif text-xl font-semibold text-[#181514] flex items-center gap-2">
+              <PackageCheck className="w-4 h-4 text-[#8f6c43]" />
               <span>Daftar Pesanan Pelanggan</span>
             </h3>
-            <span className="text-xs text-[#827878] tabular-nums">
+            <span className="text-xs text-[#787169] tabular-nums">
               {adminOrders.length} pesanan
             </span>
           </div>
 
           {adminOrders.length === 0 ? (
-            <p className="text-xs text-[#746962]">Belum ada pesanan masuk.</p>
+            <p className="text-xs text-[#6b655f]">Belum ada pesanan masuk.</p>
           ) : (
-            <div className="divide-y divide-[#eee6dc]">
+            <div className="divide-y divide-[#efece5]">
               {adminOrders.map((order) => (
                 <div key={order.id} className="py-4 space-y-2">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                    <div>
-                      <p className="text-sm font-semibold text-[#211b1b]">
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-[#181514]">
                         {order.customerName}{' '}
-                        <span className="font-normal text-xs text-[#746962]">
+                        <span className="font-normal text-xs text-[#6b655f]">
                           ({order.customerEmail})
                         </span>
                       </p>
-                      <p className="text-xs text-[#746962]">
+                      <p className="text-xs text-[#6b655f]">
                         WA: {order.phone} · {order.courier} · {order.payment}
                       </p>
                       {(order.paymentStatus || order.midtransPaymentType || order.midtransTransactionId) && (
-                        <p className="text-[11px] text-[#713b45] font-medium mt-0.5">
+                        <p className="text-[11px] text-[#5c2b35] font-medium mt-0.5">
                           Bayar: {formatPaymentStatusLabel(order.paymentStatus)}
                           {order.midtransPaymentType
                             ? ` · ${order.midtransPaymentType.toUpperCase()}`
@@ -643,11 +393,11 @@ export function AdminPanel({
                             : ''}
                         </p>
                       )}
-                      <p className="text-xs text-[#746962] mt-0.5">{order.address}</p>
+                      <p className="text-xs text-[#6b655f] mt-0.5">{order.address}</p>
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-                      <span className="text-sm font-bold text-[#211b1b] tabular-nums">
+                      <span className="text-sm font-bold text-[#181514] tabular-nums">
                         {formatRupiah(order.total)}
                       </span>
                       {order.payment === MIDTRANS_PAYMENT_METHOD && (
@@ -655,7 +405,7 @@ export function AdminPanel({
                           type="button"
                           disabled={syncingOrderId === order.id}
                           onClick={() => void handleSyncMidtransOrder(order)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[#713b45] bg-[#f3ebe3] hover:bg-[#e8dcd0] rounded-md cursor-pointer disabled:opacity-50"
+                          className="min-h-[40px] inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-[#5c2b35] bg-[#f4ecee] hover:bg-[#ebd9de] rounded-lg cursor-pointer disabled:opacity-50"
                         >
                           <RefreshCw className="w-3 h-3" />
                           <span>
@@ -668,7 +418,7 @@ export function AdminPanel({
                         onChange={(e) =>
                           void handleUpdateOrderStatus(order.id, e.target.value as OrderStatus)
                         }
-                        className="px-3 py-1.5 text-xs bg-white border border-[#e6dbce] rounded-md font-semibold text-[#713b45]"
+                        className="min-h-[40px] px-3 py-1.5 text-xs bg-white border border-[#ded9cf] rounded-lg font-semibold text-[#5c2b35]"
                         aria-label={`Ubah status pesanan ${order.id}`}
                       >
                         {ORDER_STATUSES.map((status) => (
@@ -679,7 +429,7 @@ export function AdminPanel({
                       </select>
                     </div>
                   </div>
-                  <p className="text-xs text-[#5e5552]">
+                  <p className="text-xs text-[#5b554f]">
                     Item: {order.items.map((i) => `${i.name} ×${i.quantity}`).join(', ')}
                   </p>
                 </div>

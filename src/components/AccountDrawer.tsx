@@ -345,36 +345,36 @@ export function AccountDrawer({ open, onClose, onShowToast }: AccountDrawerProps
 
   return (
     <div
-      className="fixed inset-0 z-50 flex justify-end bg-[#211b1b]/50 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex justify-end bg-[#181514]/55 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
       aria-label="Profil Akun Firebase & Riwayat Pesanan"
     >
-      <div className="w-full max-w-lg bg-[#fffdfa] h-full overflow-y-auto border-l border-[#e6dbce] flex flex-col">
-        <div className="px-6 py-5 border-b border-[#eee6dc] flex items-center justify-between sticky top-0 bg-[#fffdfa] z-10">
-          <div className="flex items-center gap-2.5">
-            <UserIcon className="w-4 h-4 text-[#713b45]" />
-            <h2 className="font-serif text-2xl font-semibold text-[#211b1b]">
+      <div className="w-full sm:max-w-lg bg-[#fafaf8] h-[100dvh] overflow-y-auto border-l border-[#e4e0d8] flex flex-col">
+        <div className="px-4 sm:px-6 py-4 border-b border-[#e8e4dc] flex items-center justify-between sticky top-0 bg-white z-10">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <UserIcon className="w-4 h-4 text-[#5c2b35] shrink-0" />
+            <h2 className="font-serif text-xl sm:text-2xl font-semibold text-[#181514] truncate">
               Akun & Pesanan
             </h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-2 text-[#645a56] hover:text-[#211b1b] rounded-md cursor-pointer"
+            className="min-w-[44px] min-h-[44px] flex items-center justify-center text-[#5b554f] hover:text-[#181514] hover:bg-[#f3f1ed] rounded-xl cursor-pointer shrink-0"
             aria-label="Tutup panel akun"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <div className="p-6 space-y-6 flex-1">
+        <div className="p-4 sm:p-6 space-y-6 flex-1 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
           {!user ? (
-            <div className="bg-[#f7f2ec] border border-[#e6dbce] p-6 space-y-4 text-center">
-              <div className="w-12 h-12 rounded-full bg-[#efe5db] mx-auto flex items-center justify-center text-[#713b45]">
+            <div className="bg-white border border-[#e8e4dc] rounded-2xl p-6 space-y-4 text-center">
+              <div className="w-12 h-12 rounded-full bg-[#f5eef0] mx-auto flex items-center justify-center text-[#5c2b35]">
                 <UserIcon className="w-6 h-6" />
               </div>
-              <h3 className="font-serif text-2xl text-[#211b1b]">
+              <h3 className="font-serif text-2xl text-[#181514]">
                 Masuk dengan Akun Google
               </h3>
               <p className="text-xs text-[#645a56] leading-relaxed max-w-sm mx-auto">
@@ -384,14 +384,14 @@ export function AccountDrawer({ open, onClose, onShowToast }: AccountDrawerProps
                 type="button"
                 disabled={authLoading}
                 onClick={() => void loginWithGoogle()}
-                className="w-full py-3 bg-[#211b1b] hover:bg-[#713b45] text-white text-xs font-semibold rounded-md transition-colors cursor-pointer disabled:opacity-50"
+                className="w-full min-h-[44px] py-3 bg-[#181514] hover:bg-[#5c2b35] text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer disabled:opacity-50"
               >
                 {authLoading ? 'Menghubungkan...' : 'Masuk dengan Google (Firebase Auth)'}
               </button>
             </div>
           ) : (
             <>
-              <section className="bg-[#f7f2ec] border border-[#e6dbce] p-5 space-y-4">
+              <section className="bg-white border border-[#e8e4dc] rounded-2xl p-5 space-y-4">
                 <div className="flex items-start justify-between gap-4">
                   <div className="flex items-center gap-3.5 min-w-0">
                     {user.photoURL ? (
@@ -402,13 +402,13 @@ export function AccountDrawer({ open, onClose, onShowToast }: AccountDrawerProps
                         className="w-12 h-12 rounded-full object-cover border border-[#e0d5c8] shrink-0"
                       />
                     ) : (
-                      <div className="w-12 h-12 rounded-full bg-[#713b45] text-white flex items-center justify-center font-serif text-xl shrink-0">
+                      <div className="w-12 h-12 rounded-full bg-[#5c2b35] text-white flex items-center justify-center font-serif text-xl shrink-0">
                         {(profile?.displayName || user.email || 'U')[0].toUpperCase()}
                       </div>
                     )}
 
                     <div className="min-w-0">
-                      <h3 className="font-serif text-xl font-semibold text-[#211b1b] truncate">
+                      <h3 className="font-serif text-xl font-semibold text-[#181514] truncate">
                         {profile?.displayName || user.displayName || 'Pengguna'}
                       </h3>
                       <p className="text-xs text-[#645a56] truncate">{user.email}</p>
@@ -418,7 +418,7 @@ export function AccountDrawer({ open, onClose, onShowToast }: AccountDrawerProps
                           {user.emailVerified ? 'Auth Terverifikasi' : 'Belum Terverifikasi'}
                         </span>
                         <span aria-hidden="true">·</span>
-                        <span className="font-semibold text-[#713b45]">
+                        <span className="font-semibold text-[#5c2b35]">
                           {isAdmin ? 'Admin Toko' : 'Pelanggan'}
                         </span>
                       </div>
@@ -428,7 +428,7 @@ export function AccountDrawer({ open, onClose, onShowToast }: AccountDrawerProps
                   <button
                     type="button"
                     onClick={() => void logout()}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#713b45] bg-white border border-[#e6dbce] hover:bg-[#f3ebe3] rounded-md cursor-pointer shrink-0"
+                    className="inline-flex items-center gap-1.5 min-h-[40px] px-3 py-1.5 text-xs font-semibold text-[#5c2b35] bg-[#fafaf8] border border-[#e4e0d8] hover:bg-[#f3f1ed] rounded-xl cursor-pointer shrink-0"
                   >
                     <LogOut className="w-3.5 h-3.5" />
                     <span>Keluar</span>
@@ -455,42 +455,42 @@ export function AccountDrawer({ open, onClose, onShowToast }: AccountDrawerProps
                 </h3>
                 <form onSubmit={handleSaveProfile} className="space-y-3">
                   <label className="block space-y-1">
-                    <span className="text-xs font-semibold text-[#5e5552]">Nama Lengkap</span>
+                    <span className="text-xs font-semibold text-[#5b554f]">Nama Lengkap</span>
                     <input
                       type="text"
                       required
                       maxLength={LIMITS.MAX_NAME_LENGTH}
                       value={displayName}
                       onChange={(e) => setDisplayName(e.target.value)}
-                      className="w-full px-3.5 py-2 text-sm bg-white border border-[#e6dbce] rounded-md focus:outline-none focus:border-[#b58a55]"
+                      className="w-full min-h-[44px] px-3.5 py-2 text-base sm:text-sm bg-white border border-[#ded9cf] rounded-xl focus:outline-none focus:border-[#5c2b35]"
                     />
                   </label>
                   <label className="block space-y-1">
-                    <span className="text-xs font-semibold text-[#5e5552]">Nomor WhatsApp</span>
+                    <span className="text-xs font-semibold text-[#5b554f]">Nomor WhatsApp</span>
                     <input
                       type="tel"
                       maxLength={LIMITS.MAX_PHONE_LENGTH}
                       value={phone}
                       onChange={(e) => setPhone(e.target.value)}
                       placeholder="08xxxxxxxxxx"
-                      className="w-full px-3.5 py-2 text-sm bg-white border border-[#e6dbce] rounded-md focus:outline-none focus:border-[#b58a55]"
+                      className="w-full min-h-[44px] px-3.5 py-2 text-base sm:text-sm bg-white border border-[#ded9cf] rounded-xl focus:outline-none focus:border-[#5c2b35]"
                     />
                   </label>
                   <label className="block space-y-1">
-                    <span className="text-xs font-semibold text-[#5e5552]">Alamat Utama</span>
+                    <span className="text-xs font-semibold text-[#5b554f]">Alamat Utama</span>
                     <textarea
                       rows={2}
                       maxLength={LIMITS.MAX_ADDRESS_LENGTH}
                       value={defaultAddress}
                       onChange={(e) => setDefaultAddress(e.target.value)}
                       placeholder="Alamat lengkap pengiriman"
-                      className="w-full px-3.5 py-2 text-sm bg-white border border-[#e6dbce] rounded-md focus:outline-none focus:border-[#b58a55]"
+                      className="w-full px-3.5 py-2 text-base sm:text-sm bg-white border border-[#ded9cf] rounded-xl focus:outline-none focus:border-[#5c2b35]"
                     />
                   </label>
                   <button
                     type="submit"
                     disabled={savingProfile}
-                    className="px-5 py-2.5 bg-[#211b1b] hover:bg-[#713b45] text-white text-xs font-semibold rounded-md transition-colors cursor-pointer disabled:opacity-50"
+                    className="min-h-[44px] px-5 py-2.5 bg-[#181514] hover:bg-[#5c2b35] text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer disabled:opacity-50"
                   >
                     {savingProfile ? 'Menyimpan...' : 'Simpan Data Akun'}
                   </button>
@@ -511,7 +511,7 @@ export function AccountDrawer({ open, onClose, onShowToast }: AccountDrawerProps
                 {loadingOrders ? (
                   <p className="text-xs text-[#746962]">Memuat riwayat pesanan...</p>
                 ) : orders.length === 0 ? (
-                  <p className="text-xs text-[#746962] bg-[#faf7f2] border border-[#eee6dc] p-4">
+                  <p className="text-xs text-[#746962] bg-white border border-[#e8e4dc] rounded-2xl p-4">
                     Belum ada pesanan yang dibuat dengan akun ini.
                   </p>
                 ) : (
@@ -532,29 +532,29 @@ export function AccountDrawer({ open, onClose, onShowToast }: AccountDrawerProps
                       return (
                         <div
                           key={order.id}
-                          className="border border-[#eee6dc] bg-[#faf7f2] p-4 space-y-2"
+                          className="border border-[#e8e4dc] bg-white rounded-2xl p-4 space-y-2"
                         >
                           <div className="flex items-center justify-between gap-2 text-xs">
                             <span className="font-mono text-[#645a56] truncate">
                               #{order.id.slice(0, 10)}
                             </span>
-                            <span className="font-semibold text-[#713b45]">
+                            <span className="font-semibold text-[#5c2b35]">
                               {order.status}
                             </span>
                           </div>
-                          <div className="text-xs text-[#211b1b] space-y-0.5">
+                          <div className="text-xs text-[#181514] space-y-0.5">
                             {order.items.map((item, idx) => (
-                              <div key={`${item.productId}-${idx}`} className="flex justify-between">
-                                <span>
+                              <div key={`${item.productId}-${idx}`} className="flex justify-between gap-2">
+                                <span className="truncate">
                                   {item.name} × {item.quantity}
                                 </span>
-                                <span className="tabular-nums">
+                                <span className="tabular-nums shrink-0">
                                   {formatRupiah(item.price * item.quantity)}
                                 </span>
                               </div>
                             ))}
                           </div>
-                          <div className="pt-2 border-t border-[#e6dbce] flex items-center justify-between text-xs gap-2">
+                          <div className="pt-2 border-t border-[#e8e4dc] flex items-center justify-between text-xs gap-2">
                             <span className="text-[#645a56] truncate">
                               {order.payment}
                               {order.paymentStatus
@@ -564,19 +564,19 @@ export function AccountDrawer({ open, onClose, onShowToast }: AccountDrawerProps
                                 ? ` (${order.midtransPaymentType.toUpperCase()})`
                                 : ''}
                             </span>
-                            <span className="font-bold text-[#211b1b] tabular-nums shrink-0">
+                            <span className="font-bold text-[#181514] tabular-nums shrink-0">
                               Total: {formatRupiah(order.total)}
                             </span>
                           </div>
                           {(isMidtrans || canSendDanaWa || canCancel) && (
-                            <div className="pt-1 flex flex-wrap items-center gap-3">
+                            <div className="pt-1 flex flex-wrap items-center gap-2.5">
                               {isMidtrans && isAwaitingPayment && (
                                 <>
                                   <button
                                     type="button"
                                     disabled={isBusy}
                                     onClick={() => void handlePayWithMidtrans(order)}
-                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#713b45] hover:bg-[#5c2f38] text-white text-[11px] font-semibold rounded-md cursor-pointer disabled:opacity-50"
+                                    className="inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 bg-[#5c2b35] hover:bg-[#492029] text-white text-[11px] font-semibold rounded-xl cursor-pointer disabled:opacity-50"
                                   >
                                     <CreditCard className="w-3 h-3" />
                                     <span>{isBusy ? 'Memproses...' : 'Bayar Sekarang'}</span>
@@ -585,7 +585,7 @@ export function AccountDrawer({ open, onClose, onShowToast }: AccountDrawerProps
                                     type="button"
                                     disabled={isBusy}
                                     onClick={() => void handleSyncMidtransOrder(order)}
-                                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#5e5552] hover:text-[#211b1b] cursor-pointer disabled:opacity-50"
+                                    className="inline-flex items-center gap-1 min-h-[38px] px-2.5 text-[11px] font-semibold text-[#5e5552] hover:text-[#181514] cursor-pointer disabled:opacity-50"
                                   >
                                     <RefreshCw className="w-3 h-3" />
                                     <span>Cek Status</span>

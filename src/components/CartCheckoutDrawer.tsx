@@ -676,17 +676,17 @@ export function CartCheckoutDrawer({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex justify-end bg-[#211b1b]/50 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex justify-end bg-[#181514]/55 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
       aria-label="Keranjang Belanja & Checkout"
     >
-      <div className="w-full max-w-xl bg-[#fffdfa] h-full overflow-y-auto border-l border-[#e6dbce] flex flex-col">
-        <div className="px-6 py-5 border-b border-[#eee6dc] flex items-center justify-between sticky top-0 bg-[#fffdfa] z-10">
-          <div className="flex items-center gap-2.5">
-            <ShoppingBag className="w-4 h-4 text-[#713b45]" />
-            <h2 className="font-serif text-2xl font-semibold text-[#211b1b]">
-              Keranjang Belanja & Checkout
+      <div className="w-full sm:max-w-xl bg-[#fafaf8] h-[100dvh] overflow-y-auto border-l border-[#e4e0d8] flex flex-col">
+        <div className="px-4 sm:px-6 py-4 border-b border-[#e8e4dc] flex items-center justify-between sticky top-0 bg-white z-10">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <ShoppingBag className="w-4 h-4 text-[#5c2b35] shrink-0" />
+            <h2 className="font-serif text-xl sm:text-2xl font-semibold text-[#181514] truncate">
+              Keranjang & Checkout
             </h2>
           </div>
           <button
@@ -695,16 +695,16 @@ export function CartCheckoutDrawer({
               setConfirmedReceipt(null);
               onClose();
             }}
-            className="p-2 text-[#645a56] hover:text-[#211b1b] rounded-md cursor-pointer"
+            className="min-w-[44px] min-h-[44px] flex items-center justify-center text-[#5b554f] hover:text-[#181514] hover:bg-[#f3f1ed] rounded-xl cursor-pointer shrink-0"
             aria-label="Tutup keranjang belanja"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <div className="p-6 flex-1 space-y-6">
+        <div className="p-4 sm:p-6 flex-1 space-y-6 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
           {confirmedReceipt ? (
-            <div className="bg-[#f7f2ec] border border-[#e6dbce] p-6 space-y-4">
+            <div className="bg-white border border-[#e8e4dc] rounded-2xl p-5 sm:p-6 space-y-4 shadow-xs">
               <div className="flex items-center gap-3 text-[#426b58]">
                 <CheckCircle2 className="w-6 h-6 shrink-0" />
                 <div>
@@ -713,7 +713,7 @@ export function CartCheckoutDrawer({
                       ? 'Pembayaran Terverifikasi'
                       : 'Pesanan Tercatat'}
                   </p>
-                  <h3 className="font-serif text-2xl text-[#211b1b]">
+                  <h3 className="font-serif text-2xl text-[#181514]">
                     {confirmedReceipt.status}
                   </h3>
                 </div>
@@ -885,40 +885,40 @@ export function CartCheckoutDrawer({
                   setConfirmedReceipt(null);
                   onClose();
                 }}
-                className="w-full py-3 bg-[#211b1b] hover:bg-[#713b45] text-white text-xs font-semibold rounded-md transition-colors cursor-pointer"
+                className="w-full min-h-[44px] py-3 bg-[#181514] hover:bg-[#5c2b35] text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer"
               >
                 Kembali ke Koleksi
               </button>
             </div>
           ) : items.length === 0 ? (
             <div className="py-16 text-center space-y-3">
-              <p className="font-serif text-2xl text-[#211b1b]">Keranjang belanja masih kosong</p>
+              <p className="font-serif text-2xl text-[#181514]">Keranjang belanja masih kosong</p>
               <p className="text-sm text-[#746962]">
                 Pilih parfum dari katalog untuk mulai memesan.
               </p>
               <button
                 type="button"
                 onClick={onClose}
-                className="mt-2 px-5 py-2.5 bg-[#211b1b] text-white text-xs font-semibold rounded-md cursor-pointer"
+                className="mt-2 min-h-[44px] px-5 py-2.5 bg-[#181514] hover:bg-[#5c2b35] text-white text-xs font-semibold rounded-xl cursor-pointer transition-colors"
               >
                 Jelajahi Koleksi
               </button>
             </div>
           ) : (
             <>
-              <div className="divide-y divide-[#eee6dc] border-b border-[#eee6dc]">
+              <div className="divide-y divide-[#e8e4dc] border-b border-[#e8e4dc]">
                 {items.map((entry) => {
                   const available = getProductStock(entry.product, stockMap);
                   const isOut = available <= 0;
                   const exceeds = entry.quantity > available;
 
                   return (
-                    <div key={entry.product.id} className="py-4 flex items-center justify-between gap-4">
+                    <div key={entry.product.id} className="py-4 flex items-center justify-between gap-3 sm:gap-4">
                       <div className="min-w-0 flex-1">
-                        <p className="text-[11px] uppercase tracking-wider text-[#b58a55] font-semibold">
+                        <p className="text-[11px] uppercase tracking-wider text-[#9c7340] font-semibold">
                           {entry.product.category}
                         </p>
-                        <h3 className="font-serif text-lg font-semibold text-[#211b1b] truncate">
+                        <h3 className="font-serif text-lg font-semibold text-[#181514] truncate">
                           {entry.product.name}
                         </h3>
                         <p className="text-xs text-[#645a56] tabular-nums">
@@ -929,24 +929,24 @@ export function CartCheckoutDrawer({
                         </p>
                       </div>
 
-                      <div className="flex items-center gap-2 shrink-0">
-                        <div className="inline-flex items-center border border-[#e6dbce] rounded-md bg-[#faf7f2]">
+                      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                        <div className="inline-flex items-center border border-[#ded9cf] rounded-xl bg-white">
                           <button
                             type="button"
                             onClick={() => onUpdateQty(entry.product.id, -1)}
-                            className="p-2 text-[#211b1b] hover:bg-[#efe7dd] cursor-pointer"
+                            className="min-w-[40px] min-h-[40px] flex items-center justify-center text-[#181514] hover:bg-[#f3f1ed] rounded-l-xl cursor-pointer"
                             aria-label={`Kurangi ${entry.product.name}`}
                           >
                             <Minus className="w-3.5 h-3.5" />
                           </button>
-                          <span className="px-3 text-xs font-semibold tabular-nums">
+                          <span className="px-2.5 text-xs font-semibold tabular-nums">
                             {entry.quantity}
                           </span>
                           <button
                             type="button"
                             disabled={isOut || entry.quantity >= available}
                             onClick={() => onUpdateQty(entry.product.id, 1)}
-                            className="p-2 text-[#211b1b] hover:bg-[#efe7dd] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                            className="min-w-[40px] min-h-[40px] flex items-center justify-center text-[#181514] hover:bg-[#f3f1ed] rounded-r-xl cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                             aria-label={`Tambah ${entry.product.name}`}
                           >
                             <Plus className="w-3.5 h-3.5" />
@@ -956,7 +956,7 @@ export function CartCheckoutDrawer({
                         <button
                           type="button"
                           onClick={() => onRemoveItem(entry.product.id)}
-                          className="p-2 text-[#a33] hover:bg-[#f8e9e7] rounded-md cursor-pointer"
+                          className="min-w-[40px] min-h-[40px] flex items-center justify-center text-[#a33] hover:bg-[#f8e9e7] rounded-xl cursor-pointer"
                           aria-label={`Hapus ${entry.product.name}`}
                         >
                           <Trash2 className="w-4 h-4" />
@@ -968,7 +968,7 @@ export function CartCheckoutDrawer({
               </div>
 
               {hasStockIssue && (
-                <div className="bg-[#fdeceb] border border-[#f2c6c2] p-3.5 flex items-start gap-2.5 text-xs text-[#8d2f2f]">
+                <div className="bg-[#fdeceb] border border-[#f2c6c2] rounded-xl p-3.5 flex items-start gap-2.5 text-xs text-[#8d2f2f]">
                   <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
                   <span>
                     Ada item dengan stok 0 (habis) atau melebihi stok tersedia. Hapus atau kurangi jumlah item sebelum checkout.
@@ -977,8 +977,8 @@ export function CartCheckoutDrawer({
               )}
 
               {!user ? (
-                <div className="bg-[#f7f2ec] border border-[#e6dbce] p-5 space-y-3">
-                  <p className="text-sm font-semibold text-[#211b1b]">
+                <div className="bg-white border border-[#e8e4dc] rounded-2xl p-5 space-y-3">
+                  <p className="text-sm font-semibold text-[#181514]">
                     Login Firebase diperlukan untuk menyelesaikan pesanan
                   </p>
                   <p className="text-xs text-[#645a56] leading-relaxed">
@@ -987,14 +987,14 @@ export function CartCheckoutDrawer({
                   <button
                     type="button"
                     onClick={() => void loginWithGoogle()}
-                    className="w-full py-2.5 bg-[#713b45] hover:bg-[#5c2f38] text-white text-xs font-semibold rounded-md transition-colors cursor-pointer"
+                    className="w-full min-h-[44px] py-2.5 bg-[#5c2b35] hover:bg-[#492029] text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer"
                   >
                     Masuk dengan Google
                   </button>
                 </div>
               ) : (
                 <form onSubmit={handlePlaceOrder} className="space-y-4">
-                  <div className="bg-[#f7f2ec] px-4 py-3 text-xs text-[#5e5552] flex items-center justify-between gap-2">
+                  <div className="bg-white border border-[#e8e4dc] rounded-xl px-4 py-3 text-xs text-[#5e5552] flex items-center justify-between gap-2">
                     <span>Akun pemesan (Firebase Auth)</span>
                     <span className="font-semibold text-[#211b1b] truncate">
                       {user.email}
@@ -1003,7 +1003,7 @@ export function CartCheckoutDrawer({
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                     <label className="block space-y-1.5">
-                      <span className="text-xs font-semibold text-[#5e5552]">
+                      <span className="text-xs font-semibold text-[#5b554f]">
                         Nama Penerima
                       </span>
                       <input
@@ -1013,12 +1013,12 @@ export function CartCheckoutDrawer({
                         value={customerName}
                         onChange={(e) => setCustomerName(e.target.value)}
                         placeholder="Nama lengkap"
-                        className="w-full px-3.5 py-2.5 text-sm bg-white border border-[#e6dbce] rounded-md focus:outline-none focus:border-[#b58a55]"
+                        className="w-full min-h-[44px] px-3.5 py-2.5 text-base sm:text-sm bg-white border border-[#ded9cf] rounded-xl focus:outline-none focus:border-[#5c2b35]"
                       />
                     </label>
 
                     <label className="block space-y-1.5">
-                      <span className="text-xs font-semibold text-[#5e5552]">
+                      <span className="text-xs font-semibold text-[#5b554f]">
                         Nomor WhatsApp
                       </span>
                       <input
@@ -1028,13 +1028,13 @@ export function CartCheckoutDrawer({
                         value={phone}
                         onChange={(e) => setPhone(e.target.value)}
                         placeholder="08xxxxxxxxxx"
-                        className="w-full px-3.5 py-2.5 text-sm bg-white border border-[#e6dbce] rounded-md focus:outline-none focus:border-[#b58a55]"
+                        className="w-full min-h-[44px] px-3.5 py-2.5 text-base sm:text-sm bg-white border border-[#ded9cf] rounded-xl focus:outline-none focus:border-[#5c2b35]"
                       />
                     </label>
                   </div>
 
                   <label className="block space-y-1.5">
-                    <span className="text-xs font-semibold text-[#5e5552]">
+                    <span className="text-xs font-semibold text-[#5b554f]">
                       Alamat Pengiriman Lengkap
                     </span>
                     <textarea
@@ -1044,19 +1044,19 @@ export function CartCheckoutDrawer({
                       value={address}
                       onChange={(e) => setAddress(e.target.value)}
                       placeholder="Jalan, nomor rumah, kecamatan, kota, kode pos"
-                      className="w-full px-3.5 py-2.5 text-sm bg-white border border-[#e6dbce] rounded-md focus:outline-none focus:border-[#b58a55]"
+                      className="w-full px-3.5 py-2.5 text-base sm:text-sm bg-white border border-[#ded9cf] rounded-xl focus:outline-none focus:border-[#5c2b35]"
                     />
                   </label>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                     <label className="block space-y-1.5">
-                      <span className="text-xs font-semibold text-[#5e5552]">
+                      <span className="text-xs font-semibold text-[#5b554f]">
                         Kurir Ekspedisi
                       </span>
                       <select
                         value={courierId}
                         onChange={(e) => setCourierId(e.target.value)}
-                        className="w-full px-3.5 py-2.5 text-sm bg-white border border-[#e6dbce] rounded-md focus:outline-none focus:border-[#b58a55]"
+                        className="w-full min-h-[44px] px-3.5 py-2.5 text-base sm:text-sm bg-white border border-[#ded9cf] rounded-xl focus:outline-none focus:border-[#5c2b35]"
                       >
                         {COURIER_OPTIONS.map((opt) => (
                           <option key={opt.id} value={opt.id}>
@@ -1067,13 +1067,13 @@ export function CartCheckoutDrawer({
                     </label>
 
                     <label className="block space-y-1.5">
-                      <span className="text-xs font-semibold text-[#5e5552]">
+                      <span className="text-xs font-semibold text-[#5b554f]">
                         Metode Pembayaran
                       </span>
                       <select
                         value={payment}
                         onChange={(e) => setPayment(e.target.value as PaymentMethod)}
-                        className="w-full px-3.5 py-2.5 text-sm bg-white border border-[#e6dbce] rounded-md focus:outline-none focus:border-[#b58a55]"
+                        className="w-full min-h-[44px] px-3.5 py-2.5 text-base sm:text-sm bg-white border border-[#ded9cf] rounded-xl focus:outline-none focus:border-[#5c2b35]"
                       >
                         {PAYMENT_METHODS.map((method) => (
                           <option key={method} value={method}>
@@ -1128,7 +1128,7 @@ export function CartCheckoutDrawer({
                   <button
                     type="submit"
                     disabled={submitting || hasStockIssue}
-                    className="w-full py-3 bg-[#211b1b] hover:bg-[#713b45] text-white text-xs font-semibold tracking-wide rounded-md transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="w-full min-h-[46px] py-3 bg-[#181514] hover:bg-[#5c2b35] text-white text-xs font-semibold tracking-wide rounded-xl transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     {submitting
                       ? isMidtransSelected

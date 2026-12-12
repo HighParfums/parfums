@@ -309,7 +309,7 @@ export function MidtransPaymentModal({
 
   return (
     <div
-      className="fixed inset-0 z-[60] flex items-center justify-center p-3 sm:p-4 bg-[#071526]/70 backdrop-blur-[2px]"
+      className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-[#071526]/70 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
       aria-label="Popup Pembayaran Midtrans"
@@ -317,7 +317,7 @@ export function MidtransPaymentModal({
         if (e.target === e.currentTarget) handleClosePopup();
       }}
     >
-      <div className="w-full max-w-[430px] max-h-[92vh] bg-white rounded-xl shadow-2xl overflow-hidden flex flex-col border border-[#d5e1ee]">
+      <div className="w-full sm:max-w-[430px] max-h-[92dvh] bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl overflow-hidden flex flex-col border border-[#d5e1ee]">
         {/* Midtrans Header */}
         <div className="bg-gradient-to-r from-[#0d2b4e] via-[#123c6c] to-[#0f4c81] text-white px-5 py-4 space-y-3 shrink-0">
           <div className="flex items-center justify-between gap-3">
@@ -337,7 +337,7 @@ export function MidtransPaymentModal({
             <button
               type="button"
               onClick={handleClosePopup}
-              className="p-1.5 rounded-md text-white/80 hover:text-white hover:bg-white/10 cursor-pointer"
+              className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-white/80 hover:text-white hover:bg-white/10 cursor-pointer shrink-0"
               aria-label="Tutup popup pembayaran"
             >
               <X className="w-4 h-4" />
@@ -546,7 +546,7 @@ export function MidtransPaymentModal({
                         type="text"
                         value={cardNumber}
                         onChange={(e) => setCardNumber(e.target.value)}
-                        className="w-full px-3 py-2 text-xs font-mono border border-[#d5e1ee] rounded-md focus:outline-none focus:border-[#0b66c3]"
+                        className="w-full min-h-[44px] px-3 py-2 text-base sm:text-xs font-mono border border-[#d5e1ee] rounded-lg focus:outline-none focus:border-[#0b66c3]"
                       />
                     </label>
                     <div className="grid grid-cols-2 gap-2.5">
@@ -556,7 +556,7 @@ export function MidtransPaymentModal({
                           type="text"
                           value={cardExpiry}
                           onChange={(e) => setCardExpiry(e.target.value)}
-                          className="w-full px-3 py-2 text-xs font-mono border border-[#d5e1ee] rounded-md focus:outline-none focus:border-[#0b66c3]"
+                          className="w-full min-h-[44px] px-3 py-2 text-base sm:text-xs font-mono border border-[#d5e1ee] rounded-lg focus:outline-none focus:border-[#0b66c3]"
                         />
                       </label>
                       <label className="block space-y-1">
@@ -566,7 +566,7 @@ export function MidtransPaymentModal({
                           maxLength={4}
                           value={cardCvv}
                           onChange={(e) => setCardCvv(e.target.value)}
-                          className="w-full px-3 py-2 text-xs font-mono border border-[#d5e1ee] rounded-md focus:outline-none focus:border-[#0b66c3]"
+                          className="w-full min-h-[44px] px-3 py-2 text-base sm:text-xs font-mono border border-[#d5e1ee] rounded-lg focus:outline-none focus:border-[#0b66c3]"
                         />
                       </label>
                     </div>
@@ -588,7 +588,7 @@ export function MidtransPaymentModal({
                           key={plan.id}
                           type="button"
                           onClick={() => setBnplTenor(plan.id)}
-                          className={`p-2 rounded-md border text-left cursor-pointer ${
+                          className={`min-h-[44px] p-2 rounded-lg border text-left cursor-pointer ${
                             bnplTenor === plan.id
                               ? 'border-[#0b66c3] bg-[#edf5fd]'
                               : 'border-[#dce6f2] bg-white'
@@ -605,12 +605,12 @@ export function MidtransPaymentModal({
                   </div>
                 )}
 
-                <div className="space-y-2 pt-2">
+                <div className="space-y-2 pt-2 pb-[env(safe-area-inset-bottom)]">
                   <button
                     type="button"
                     disabled={processing}
                     onClick={() => void handleConfirmPaid()}
-                    className="w-full py-2.5 px-4 bg-[#0b66c3] hover:bg-[#0953a0] text-white text-xs font-bold rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+                    className="w-full min-h-[44px] py-2.5 px-4 bg-[#0b66c3] hover:bg-[#0953a0] text-white text-xs font-bold rounded-xl transition-colors cursor-pointer disabled:opacity-50"
                   >
                     {processing ? 'Memverifikasi Pembayaran...' : 'Bayar Sekarang'}
                   </button>
@@ -618,7 +618,7 @@ export function MidtransPaymentModal({
                     type="button"
                     disabled={processing}
                     onClick={() => void handleSavePending()}
-                    className="w-full py-2 px-4 bg-white border border-[#d5e1ee] hover:bg-[#f2f7fc] text-[#334b66] text-xs font-semibold rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+                    className="w-full min-h-[44px] py-2 px-4 bg-white border border-[#d5e1ee] hover:bg-[#f2f7fc] text-[#334b66] text-xs font-semibold rounded-xl transition-colors cursor-pointer disabled:opacity-50"
                   >
                     Bayar Nanti (Simpan Status Menunggu)
                   </button>
