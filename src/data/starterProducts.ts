@@ -1,6 +1,43 @@
-import type { Product } from '../types';
+import type { HeroSlide, Product } from '../types';
 
 export const HERO_IMAGE_PATH = './src/assets/images/hero_high_parfums_1796501321155.jpg';
+
+export type StarterHeroSlideSeed = Omit<HeroSlide, 'createdAt' | 'updatedAt'>;
+
+export const STARTER_HERO_SLIDES: StarterHeroSlideSeed[] = [
+  {
+    id: 'slide-amber-atelier',
+    title: 'Ambre Doré Atelier',
+    subtitle: 'Kehangatan resin dan amber keemasan dengan karakter elegan sepanjang hari.',
+    image: './src/assets/images/hero_editorial_amber_1797103298737.jpg',
+    order: 0,
+    active: true,
+  },
+  {
+    id: 'slide-botanical-flora',
+    title: 'Botanical White Petals',
+    subtitle: 'Sentuhan bunga putih yang bersih, lembut, dan modern untuk keseharian.',
+    image: './src/assets/images/hero_botanical_flora_1797103298891.jpg',
+    order: 1,
+    active: true,
+  },
+  {
+    id: 'slide-noir-atelier',
+    title: 'Nocturne Smoked Woods',
+    subtitle: 'Perpaduan kayu gelap dan rempah tegas untuk momen malam yang berkesan.',
+    image: './src/assets/images/hero_noir_atelier_1797103299191.jpg',
+    order: 2,
+    active: true,
+  },
+  {
+    id: 'slide-signature-house',
+    title: 'High Parfums Signature',
+    subtitle: 'Kurasi Eau de Parfum dan Extrait pilihan dengan pengemasan berlapis aman.',
+    image: HERO_IMAGE_PATH,
+    order: 3,
+    active: true,
+  },
+];
 
 export type StarterProductSeed = Omit<Product, 'createdAt' | 'updatedAt'>;
 

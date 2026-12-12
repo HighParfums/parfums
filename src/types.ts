@@ -17,6 +17,8 @@ export const LIMITS = {
   MAX_REDIRECT_URL_LENGTH: 500,
   MAX_PAID_AT_LENGTH: 64,
   MAX_REVIEW_PHOTO_LENGTH: 150000,
+  MAX_HERO_TITLE_LENGTH: 80,
+  MAX_HERO_SUBTITLE_LENGTH: 180,
 } as const;
 
 export const COURIER_OPTIONS = [
@@ -142,6 +144,17 @@ export interface FavoriteItem {
   userId: string;
   productId: string;
   createdAt?: unknown;
+}
+
+export interface HeroSlide {
+  id: string;
+  title: string;
+  subtitle: string;
+  image: string;
+  order: number;
+  active: boolean;
+  createdAt?: unknown;
+  updatedAt?: unknown;
 }
 
 export function isAdminEmail(email?: string | null): boolean {

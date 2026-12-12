@@ -369,6 +369,46 @@
         }
       },
       "required": ["email", "createdAt"]
+    },
+    "HeroSlide": {
+      "title": "HeroSlide",
+      "description": "Home hero showcase banner slide managed by the store admin.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "description": "Short headline shown on the hero slide",
+          "maxLength": 80
+        },
+        "subtitle": {
+          "type": "string",
+          "description": "Concise supporting line for the hero slide",
+          "maxLength": 180
+        },
+        "image": {
+          "type": "string",
+          "description": "Image path, URL, or compressed image data URI",
+          "minLength": 1,
+          "maxLength": 150000
+        },
+        "order": {
+          "type": "integer",
+          "description": "Display sort index starting at 0"
+        },
+        "active": {
+          "type": "boolean",
+          "description": "Whether the slide is visible in the home hero carousel"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["title", "subtitle", "image", "order", "active", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -395,6 +435,10 @@
     "/admins/{userId}": {
       "schema": { "$ref": "#/entities/AdminMarker" },
       "description": "Trusted admin role documents."
+    },
+    "/heroSlides/{slideId}": {
+      "schema": { "$ref": "#/entities/HeroSlide" },
+      "description": "Home hero showcase banner images managed by admin."
     }
   }
 }

@@ -28,11 +28,12 @@ import { AccountPage } from './components/AccountPage';
 import { AdminPanel, type AdminWorkspaceTab } from './components/AdminPanel';
 import { CartCheckoutDrawer, type CartEntry } from './components/CartCheckoutDrawer';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { HomeHeroShowcase } from './components/HomeHeroShowcase';
 import { Navbar, type NavPageId } from './components/Navbar';
 import { ProductCard } from './components/ProductCard';
 import { ProductDetailModal } from './components/ProductDetailModal';
 import { AuthProvider, useAuth } from './context/AuthContext';
-import { HERO_IMAGE_PATH, STARTER_PRODUCTS } from './data/starterProducts';
+import { STARTER_HERO_SLIDES, STARTER_PRODUCTS } from './data/starterProducts';
 import {
   ProductFormModal,
   readCustomProducts,
@@ -48,6 +49,12 @@ import {
   type ProductRatingOverride,
   type ProductSaveInput,
 } from './features/catalog-manager';
+import {
+  buildDefaultHeroSlides,
+  readStoredHeroSlides,
+  sortHeroSlides,
+  writeStoredHeroSlides,
+} from './features/hero-manager/heroStorage';
 import { db } from './firebase';
 import { useRealtimeReviews } from './hooks/useRealtimeReviews';
 import {
@@ -56,6 +63,7 @@ import {
   LIMITS,
   matchesCategoryFilter,
   sanitizeText,
+  type HeroSlide,
   type OrderItem,
   type Product,
   type SortOption,
@@ -152,11 +160,13 @@ function parseHashRoute(hash: string): ParsedHashRoute {
     const adminTab: AdminWorkspaceTab =
       sub === 'produk'
         ? 'catalog'
-        : sub === 'ulasan'
-          ? 'reviews'
-          : sub === 'pesanan'
-            ? 'orders'
-            : 'dashboard';
+        : sub === 'beranda'
+          ? 'beranda'
+          : sub === 'ulasan'
+            ? 'reviews'
+            : sub === 'pesanan'
+              ? 'orders'
+              : 'dashboard';
     return { page: 'admin', adminTab };
   }
   if (clean.startsWith('kategori/')) {
@@ -182,11 +192,13 @@ function buildHashRoute(
     const tabSlug =
       adminTab === 'catalog'
         ? 'produk'
-        : adminTab === 'reviews'
-          ? 'ulasan'
-          : adminTab === 'orders'
-            ? 'pesanan'
-            : 'dashboard';
+        : adminTab === 'beranda'
+          ? 'beranda'
+          : adminTab === 'reviews'
+            ? 'ulasan'
+            : adminTab === 'orders'
+              ? 'pesanan'
+              : 'dashboard';
     return `#/admin/${tabSlug}`;
   }
   return `#/kategori/${category.toLowerCase()}`;
@@ -280,10 +292,15 @@ function Storefront() {
   );
   const [showPromoBanner, setShowPromoBanner] = useState(true);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
-  const [heroImgFailed, setHeroImgFailed] = useState(false);
+  const [firestoreHeroSlides, setFirestoreHeroSlides] = useState<HeroSlide[]>([]);
+  const [heroSlidesUsingFirestore, setHeroSlidesUsingFirestore] = useState(false);
+  const [localHeroSlides, setLocalHeroSlides] = useState<HeroSlide[]>(
+    () => readStoredHeroSlides() ?? buildDefaultHeroSlides(),
+  );
 
   const toastTimerRef = useRef<number | null>(null);
   const autoSeededRef = useRef(false);
+  const autoSeededHeroRef = useRef(false);
   const syncedFavoritesUidRef = useRef<string | null>(null);
 
   const navigateTo = useCallback(
@@ -439,6 +456,48 @@ function Storefront() {
 
     return unsubscribe;
   }, [authReady, user]);
+
+  useEffect(() => {
+    const q = query(collection(db, 'heroSlides'), limit(20));
+    const unsubscribe = onSnapshot(
+      q,
+      (snapshot) => {
+        const items = sortHeroSlides(
+          snapshot.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<HeroSlide, 'id'>),
+          })),
+        );
+        setFirestoreHeroSlides(items);
+        setHeroSlidesUsingFirestore(!snapshot.empty);
+
+        if (snapshot.empty && isAdmin && !autoSeededHeroRef.current) {
+          autoSeededHeroRef.current = true;
+          const batch = writeBatch(db);
+          STARTER_HERO_SLIDES.forEach((slide) => {
+            batch.set(doc(db, 'heroSlides', slide.id), {
+              title: sanitizeText(slide.title, LIMITS.MAX_HERO_TITLE_LENGTH),
+              subtitle: sanitizeText(slide.subtitle, LIMITS.MAX_HERO_SUBTITLE_LENGTH),
+              image: sanitizeText(slide.image, LIMITS.MAX_IMAGE_LENGTH),
+              order: Math.max(0, Math.floor(slide.order)),
+              active: Boolean(slide.active),
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          });
+          void batch.commit().catch((err) => {
+            console.warn('Auto-seed heroSlides dilewati:', err);
+          });
+        }
+      },
+      (error) => {
+        setHeroSlidesUsingFirestore(false);
+        console.warn('Menggunakan daftar gambar beranda bawaan/lokal:', error);
+      },
+    );
+
+    return unsubscribe;
+  }, [isAdmin]);
 
   const baseCatalogProducts: Product[] = useMemo(() => {
     if (firestoreProducts.length > 0) return firestoreProducts;
@@ -793,16 +852,16 @@ function Storefront() {
     });
   };
 
-  const categoryCounts = useMemo(() => {
-    const counts = {} as Record<CategoryFilter, number>;
-    CATEGORY_FILTERS.forEach((cat) => {
-      counts[cat] =
-        cat === 'Favorit'
-          ? catalogProducts.filter((p) => favoriteIds.has(p.id)).length
-          : catalogProducts.filter((p) => matchesCategoryFilter(p, cat)).length;
-    });
-    return counts;
-  }, [catalogProducts, favoriteIds]);
+  const activeHeroSlides = useMemo(() => {
+    if (firestoreHeroSlides.length > 0) return sortHeroSlides(firestoreHeroSlides);
+    return sortHeroSlides(localHeroSlides);
+  }, [firestoreHeroSlides, localHeroSlides]);
+
+  const handleSaveLocalHeroSlides = useCallback((nextSlides: HeroSlide[]) => {
+    const sorted = sortHeroSlides(nextSlides);
+    setLocalHeroSlides(sorted);
+    writeStoredHeroSlides(sorted);
+  }, []);
 
   const featuredProducts = useMemo(() => {
     return [...catalogProducts].sort((a, b) => (b.sold || 0) - (a.sold || 0)).slice(0, 3);
@@ -885,115 +944,19 @@ function Storefront() {
 
       <main className="max-w-[1200px] w-full mx-auto px-4 sm:px-6 pb-16 flex-1">
         {activePage === 'home' && (
-          <div className="space-y-10 sm:space-y-14 mt-3 sm:mt-5">
-            <section className="rounded-2xl overflow-hidden bg-[#1b1716] text-white grid grid-cols-1 lg:grid-cols-12 items-stretch">
-              <div className="lg:col-span-6 p-6 sm:p-10 lg:p-14 flex flex-col justify-center order-2 lg:order-1">
-                <p className="text-[11px] uppercase tracking-[0.22em] text-[#c9ab81] font-semibold">
-                  The Art of Fragrance
-                </p>
-                <h1 className="font-serif text-[2.15rem] sm:text-5xl lg:text-[56px] leading-[1.06] mt-3 text-balance font-normal">
-                  Wangi yang bercerita tentangmu.
-                </h1>
-                <p className="text-sm sm:text-[15px] text-[#dcd6ce] leading-relaxed mt-4 max-w-md">
-                  Koleksi parfum terkurasi untuk pria dan wanita dengan karakter elegan untuk setiap suasana.
-                </p>
-                <div className="mt-6 flex flex-wrap items-center gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => handleSelectCategoryPage('Semua')}
-                    className="min-h-[44px] inline-flex items-center gap-2 px-5 py-3 bg-[#c9ab81] hover:bg-[#d8be98] text-[#181514] text-xs font-bold tracking-wider uppercase rounded-xl transition-colors whitespace-nowrap cursor-pointer"
-                  >
-                    <span>Jelajahi Koleksi</span>
-                    <ArrowUpRight className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleSelectCategoryPage('Pria')}
-                    className="min-h-[44px] px-4 py-3 border border-white/20 hover:bg-white/10 text-[#f3efe8] text-xs font-semibold tracking-wider uppercase rounded-xl transition-colors cursor-pointer"
-                  >
-                    Pria
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleSelectCategoryPage('Wanita')}
-                    className="min-h-[44px] px-4 py-3 border border-white/20 hover:bg-white/10 text-[#f3efe8] text-xs font-semibold tracking-wider uppercase rounded-xl transition-colors cursor-pointer"
-                  >
-                    Wanita
-                  </button>
-                </div>
-              </div>
+          <div className="space-y-12 sm:space-y-16 mt-3 sm:mt-5">
+            <HomeHeroShowcase
+              slides={activeHeroSlides}
+              isAdmin={isAdmin}
+              onExploreCatalog={() => handleSelectCategoryPage('Semua')}
+              onNavigateAbout={() => navigateTo('about')}
+              onManageHeroSlides={() => handleOpenUnifiedAdminMenu('beranda')}
+            />
 
-              <div className="lg:col-span-6 aspect-[16/10] sm:aspect-[16/9] lg:aspect-auto lg:min-h-[420px] relative bg-[#26201f] order-1 lg:order-2">
-                {!heroImgFailed ? (
-                  <img
-                    src={HERO_IMAGE_PATH}
-                    alt="Botol parfum mewah High Parfums"
-                    referrerPolicy="no-referrer"
-                    onError={() => setHeroImgFailed(true)}
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  <div className="w-full h-full flex items-center justify-center p-10 bg-gradient-to-br from-[#26201f] to-[#3f2c2b]">
-                    <span className="font-serif text-3xl text-[#c9ab81] tracking-widest">
-                      HIGH PARFUMS
-                    </span>
-                  </div>
-                )}
-              </div>
-            </section>
-
-            <section className="space-y-4">
-              <div className="flex items-end justify-between gap-4">
+            <section className="space-y-5">
+              <div className="flex items-end justify-between gap-4 pb-3 border-b border-[#e8e4dc]">
                 <div>
-                  <p className="text-[11px] uppercase tracking-[0.2em] text-[#8f6c43] font-semibold">
-                    Browse By Category
-                  </p>
-                  <h2 className="font-serif text-2xl sm:text-3xl text-[#181514] mt-1">
-                    Pilih kategori aroma
-                  </h2>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => handleSelectCategoryPage('Semua')}
-                  className="text-xs font-semibold text-[#5c2b35] hover:underline inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
-                >
-                  <span>Semua Koleksi</span>
-                  <ArrowUpRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                {CATEGORY_FILTERS.map((cat) => {
-                  const meta = CATEGORY_PAGE_META[cat];
-                  return (
-                    <button
-                      key={cat}
-                      type="button"
-                      onClick={() => handleSelectCategoryPage(cat)}
-                      className="group bg-white border border-[#e4e0d8] hover:border-[#5c2b35] rounded-2xl p-4 text-left transition-all cursor-pointer flex flex-col justify-between gap-3"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-serif text-xl font-semibold text-[#181514] group-hover:text-[#5c2b35] transition-colors">
-                          {cat}
-                        </span>
-                        <ArrowUpRight className="w-4 h-4 text-[#8a827a] group-hover:text-[#5c2b35] transition-colors shrink-0" />
-                      </div>
-                      <div className="space-y-0.5">
-                        <p className="text-xs text-[#6b655f] truncate">{meta.cardNote}</p>
-                        <p className="text-[11px] font-semibold text-[#8f6c43] tabular-nums">
-                          {categoryCounts[cat]} parfum
-                        </p>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
-
-            <section className="space-y-4">
-              <div className="flex items-end justify-between gap-4">
-                <div>
-                  <p className="text-[11px] uppercase tracking-[0.2em] text-[#8f6c43] font-semibold">
+                  <p className="text-[11px] uppercase tracking-[0.22em] text-[#8f6c43] font-semibold">
                     Signature Picks
                   </p>
                   <h2 className="font-serif text-2xl sm:text-3xl text-[#181514] mt-1">
@@ -1025,26 +988,29 @@ function Storefront() {
               </div>
             </section>
 
-            <section className="bg-white border border-[#e4e0d8] rounded-2xl p-5 sm:p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="space-y-1">
-                <p className="text-[11px] uppercase tracking-[0.18em] text-[#8f6c43] font-semibold">
+            <section className="bg-[#f3f1ed] border border-[#e4e0d8] rounded-3xl p-6 sm:p-10 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+              <div className="lg:col-span-8 space-y-3">
+                <p className="text-[11px] uppercase tracking-[0.2em] text-[#8f6c43] font-semibold">
                   Tentang High Parfums
                 </p>
-                <h2 className="font-serif text-2xl text-[#181514]">
-                  Kurasi wewangian elegan & pengemasan berlapis aman
+                <h2 className="font-serif text-2xl sm:text-3xl text-[#181514] text-balance">
+                  Kurasi wewangian elegan dengan pengemasan berlapis aman
                 </h2>
-                <p className="text-xs sm:text-sm text-[#6b655f] max-w-2xl">
-                  Kenali standar kurasi aroma, kemasan pelindung botol, serta pilihan pengiriman dan pembayaran di toko kami.
+                <p className="text-xs sm:text-sm text-[#5b554f] max-w-2xl leading-relaxed">
+                  Setiap botol dikurasi berdasarkan karakter aroma dan ketahanannya, dikemas berlapis bubble wrap tebal, dan didukung pembayaran praktis via Midtrans maupun DANA.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => navigateTo('about')}
-                className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 bg-[#f3f1ed] hover:bg-[#e7e3db] text-[#181514] text-xs font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap self-start sm:self-center shrink-0"
-              >
-                <span>Baca Selengkapnya</span>
-                <ArrowUpRight className="w-3.5 h-3.5" />
-              </button>
+
+              <div className="lg:col-span-4 flex lg:justify-end">
+                <button
+                  type="button"
+                  onClick={() => navigateTo('about')}
+                  className="min-h-[44px] inline-flex items-center gap-2 px-5 py-3 bg-[#181514] hover:bg-[#5c2b35] text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <span>Baca Selengkapnya</span>
+                  <ArrowUpRight className="w-4 h-4" />
+                </button>
+              </div>
             </section>
           </div>
         )}
@@ -1209,10 +1175,13 @@ function Storefront() {
               firestoreProductIds={firestoreProductIds}
               stockMap={stockOverrides}
               photoMap={photoOverrides}
+              heroSlides={activeHeroSlides}
+              heroSlidesUsingFirestore={heroSlidesUsingFirestore}
               reviewsByProduct={reviewsByProduct}
               allReviews={allReviews}
               activeTab={adminTab}
               onChangeTab={handleAdminTabChange}
+              onSaveLocalHeroSlides={handleSaveLocalHeroSlides}
               onUpdateStock={handleUpdateStockOverride}
               onDeleteLocalProduct={handleDeleteLocalProduct}
               onRemovePhotoOverride={handleRemovePhotoOverride}

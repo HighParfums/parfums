@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   BarChart3,
   Edit3,
+  Image as ImageIcon,
   MessageSquare,
   PackageCheck,
   Plus,
@@ -37,26 +38,31 @@ import {
   MIDTRANS_PAYMENT_METHOD,
   ORDER_STATUSES,
   sanitizeText,
+  type HeroSlide,
   type Order,
   type OrderStatus,
   type Product,
   type ProductReview,
 } from '../types';
 import { verifyMidtransStatus } from '../utils/midtrans';
+import { AdminHeroManager } from './AdminHeroManager';
 import { AdminSalesDashboard } from './AdminSalesDashboard';
 import { FragranceArtwork } from './FragranceArtwork';
 
-export type AdminWorkspaceTab = 'catalog' | 'dashboard' | 'reviews' | 'orders';
+export type AdminWorkspaceTab = 'catalog' | 'beranda' | 'dashboard' | 'reviews' | 'orders';
 
 interface AdminPanelProps {
   products: Product[];
   firestoreProductIds: Set<string>;
   stockMap: Record<string, number>;
   photoMap: Record<string, string>;
+  heroSlides: HeroSlide[];
+  heroSlidesUsingFirestore: boolean;
   reviewsByProduct: Record<string, ProductReview[]>;
   allReviews: ProductReview[];
   activeTab: AdminWorkspaceTab;
   onChangeTab: (tab: AdminWorkspaceTab) => void;
+  onSaveLocalHeroSlides: (slides: HeroSlide[]) => void;
   onUpdateStock: (productId: string, stock: number) => void;
   onDeleteLocalProduct: (productId: string) => void;
   onRemovePhotoOverride: (productId: string) => void;
@@ -71,10 +77,13 @@ export function AdminPanel({
   firestoreProductIds,
   stockMap,
   photoMap,
+  heroSlides,
+  heroSlidesUsingFirestore,
   reviewsByProduct,
   allReviews,
   activeTab,
   onChangeTab,
+  onSaveLocalHeroSlides,
   onUpdateStock,
   onDeleteLocalProduct,
   onRemovePhotoOverride,
@@ -350,6 +359,19 @@ export function AdminPanel({
 
           <button
             type="button"
+            onClick={() => onChangeTab('beranda')}
+            className={`min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              activeTab === 'beranda'
+                ? 'bg-white text-[#181514] shadow-sm'
+                : 'text-[#5b554f] hover:text-[#181514]'
+            }`}
+          >
+            <ImageIcon className="w-3.5 h-3.5 text-[#5c2b35]" />
+            <span>Gambar Beranda ({heroSlides.filter((s) => s.active).length})</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => onChangeTab('reviews')}
             className={`min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
               activeTab === 'reviews'
@@ -385,6 +407,15 @@ export function AdminPanel({
           photoMap={photoMap}
           reviewsByProduct={reviewsByProduct}
           onEditProduct={onOpenEditProduct}
+        />
+      )}
+
+      {activeTab === 'beranda' && (
+        <AdminHeroManager
+          slides={heroSlides}
+          usingFirestore={heroSlidesUsingFirestore}
+          onSaveLocalSlides={onSaveLocalHeroSlides}
+          onShowToast={onShowToast}
         />
       )}
 
