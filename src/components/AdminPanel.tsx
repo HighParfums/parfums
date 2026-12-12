@@ -317,7 +317,7 @@ export function AdminPanel({
                       className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#5c2b35] bg-[#f4ecee] hover:bg-[#ebd9de] rounded-lg cursor-pointer"
                     >
                       <Edit3 className="w-3.5 h-3.5" />
-                      <span>Edit & Foto</span>
+                      <span>Edit Produk</span>
                     </button>
 
                     {confirmDeleteId === p.id ? (

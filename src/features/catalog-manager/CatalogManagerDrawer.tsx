@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Camera, Edit3, Plus, Trash2, X } from 'lucide-react';
+import { Edit3, Plus, Trash2, X } from 'lucide-react';
 import { deleteDoc, doc } from 'firebase/firestore';
 import { FragranceArtwork } from '../../components/FragranceArtwork';
 import { useAuth } from '../../context/AuthContext';
@@ -34,11 +34,12 @@ export function CatalogManagerDrawer({
   const { isAdmin } = useAuth();
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
-  if (!open) return null;
+  if (!open || !isAdmin) return null;
 
   const handleDelete = async (product: Product) => {
+    if (!isAdmin) return;
     const isLocalOnly = product.id.startsWith('local-');
-    if (isLocalOnly || !isAdmin) {
+    if (isLocalOnly) {
       onDeleteLocalProduct(product.id);
       onRemovePhotoOverride(product.id);
       setConfirmDeleteId(null);
@@ -62,7 +63,7 @@ export function CatalogManagerDrawer({
       className="fixed inset-0 z-50 flex justify-end bg-[#181514]/55 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
-      aria-label="Kelola Produk dan Foto"
+      aria-label="Edit Produk"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -71,10 +72,10 @@ export function CatalogManagerDrawer({
         <div className="px-4 sm:px-6 py-4 border-b border-[#e8e4dc] bg-white flex items-center justify-between gap-3 shrink-0">
           <div className="min-w-0">
             <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#8f6c43]">
-              Studio Katalog
+              Panel Admin
             </p>
             <h2 className="font-serif text-xl sm:text-2xl font-semibold text-[#181514] truncate">
-              Produk & Foto ({products.length})
+              Edit Produk ({products.length})
             </h2>
           </div>
 
@@ -82,7 +83,7 @@ export function CatalogManagerDrawer({
             type="button"
             onClick={onClose}
             className="min-w-[44px] min-h-[44px] flex items-center justify-center text-[#5b554f] hover:text-[#181514] hover:bg-[#f3f1ed] rounded-lg cursor-pointer shrink-0"
-            aria-label="Tutup kelola produk"
+            aria-label="Tutup edit produk"
           >
             <X className="w-5 h-5" />
           </button>
@@ -137,16 +138,10 @@ export function CatalogManagerDrawer({
                     type="button"
                     onClick={() => onEditProduct(product)}
                     className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#181514] bg-[#f3f1ed] hover:bg-[#e7e3dc] rounded-lg cursor-pointer"
-                    aria-label={`Ubah foto atau edit ${product.name}`}
+                    aria-label={`Edit produk ${product.name}`}
                   >
-                    {activeImage ? (
-                      <Edit3 className="w-3.5 h-3.5 text-[#5c2b35]" />
-                    ) : (
-                      <Camera className="w-3.5 h-3.5 text-[#5c2b35]" />
-                    )}
-                    <span className="hidden min-[380px]:inline">
-                      {activeImage ? 'Edit' : 'Foto'}
-                    </span>
+                    <Edit3 className="w-3.5 h-3.5 text-[#5c2b35]" />
+                    <span className="hidden min-[380px]:inline">Edit</span>
                   </button>
 
                   {canDelete &&

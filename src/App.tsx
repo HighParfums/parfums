@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUpRight,
-  Camera,
+  Edit3,
   Heart,
   LayoutGrid,
   Plus,
@@ -162,6 +162,14 @@ function Storefront() {
       clearAuthError();
     }
   }, [authError, clearAuthError, showToast]);
+
+  useEffect(() => {
+    if (!isAdmin) {
+      setManagerOpen(false);
+      setProductFormOpen(false);
+      setEditingProduct(null);
+    }
+  }, [isAdmin]);
 
   useEffect(() => {
     const q = query(collection(db, 'products'), limit(50));
@@ -384,14 +392,25 @@ function Storefront() {
   }, []);
 
   const handleOpenAddProduct = useCallback(() => {
+    if (!isAdmin) {
+      showToast('Fitur tambah produk hanya untuk akun admin.');
+      return;
+    }
     setEditingProduct(null);
     setProductFormOpen(true);
-  }, []);
+  }, [isAdmin, showToast]);
 
-  const handleOpenEditProduct = useCallback((product: Product) => {
-    setEditingProduct(product);
-    setProductFormOpen(true);
-  }, []);
+  const handleOpenEditProduct = useCallback(
+    (product: Product) => {
+      if (!isAdmin) {
+        showToast('Fitur edit produk hanya untuk akun admin.');
+        return;
+      }
+      setEditingProduct(product);
+      setProductFormOpen(true);
+    },
+    [isAdmin, showToast],
+  );
 
   const handleSelectNavbarCategory = useCallback(
     (category: 'Semua' | 'Pria' | 'Wanita') => {
@@ -567,25 +586,37 @@ function Storefront() {
         onSelectCategory={handleSelectNavbarCategory}
       />
 
-      <div className="max-w-[1200px] w-full mx-auto px-4 sm:px-6 pt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-[#6b655f]">
+      <div className="max-w-[1200px] w-full mx-auto px-4 sm:px-6 pt-3 flex items-center justify-between gap-3 text-xs text-[#6b655f]">
         {!authReady ? (
-          <span>Memeriksa sesi akun...</span>
+          <span>Memeriksa sesi...</span>
         ) : user ? (
-          <span className="truncate max-w-full">
-            Masuk sebagai <strong className="text-[#181514]">{displayName}</strong>
-            {isAdmin ? ' · Admin' : ''}
-          </span>
+          <div className="flex items-center gap-2 min-w-0">
+            {user.photoURL ? (
+              <img
+                src={user.photoURL}
+                alt={displayName}
+                referrerPolicy="no-referrer"
+                className="w-5 h-5 rounded-full object-cover border border-[#ded9cf] shrink-0"
+              />
+            ) : (
+              <span className="w-5 h-5 rounded-full bg-[#181514] text-white text-[10px] font-semibold flex items-center justify-center shrink-0">
+                {displayName[0]?.toUpperCase() || 'U'}
+              </span>
+            )}
+            <span className="truncate">
+              <strong className="font-semibold text-[#181514]">{displayName}</strong>
+              {isAdmin ? ' · Admin' : ''}
+            </span>
+          </div>
         ) : (
-          <span className="truncate max-w-full">
-            Masuk dengan Google untuk menyimpan profil & riwayat pesanan.
-          </span>
+          <span className="truncate">Masuk untuk menyimpan alamat & pesanan.</span>
         )}
         <button
           type="button"
           onClick={() => (user ? setAccountOpen(true) : void loginWithGoogle())}
-          className="font-semibold text-[#5c2b35] hover:underline cursor-pointer whitespace-nowrap shrink-0"
+          className="px-3 py-1.5 rounded-lg bg-white border border-[#e4e0d8] hover:border-[#5c2b35] font-semibold text-[#181514] hover:text-[#5c2b35] transition-colors cursor-pointer whitespace-nowrap shrink-0"
         >
-          {user ? 'Profil & Pesanan' : 'Masuk Google'}
+          {user ? 'Profil Saya' : 'Masuk Google'}
         </button>
       </div>
 
@@ -676,24 +707,26 @@ function Storefront() {
               </h2>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={handleOpenAddProduct}
-                className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 bg-[#181514] hover:bg-[#5c2b35] text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Tambah Produk & Foto</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setManagerOpen(true)}
-                className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 bg-white border border-[#ded9cf] hover:bg-[#f3f1ed] text-[#181514] text-xs font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap"
-              >
-                <Camera className="w-3.5 h-3.5 text-[#5c2b35]" />
-                <span>Kelola Foto ({catalogProducts.length})</span>
-              </button>
-            </div>
+            {isAdmin && (
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleOpenAddProduct}
+                  className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 bg-[#181514] hover:bg-[#5c2b35] text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Tambah Produk & Foto</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setManagerOpen(true)}
+                  className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 bg-white border border-[#ded9cf] hover:bg-[#f3f1ed] text-[#181514] text-xs font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <Edit3 className="w-3.5 h-3.5 text-[#5c2b35]" />
+                  <span>Edit Produk ({catalogProducts.length})</span>
+                </button>
+              </div>
+            )}
           </div>
 
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-[#e8e4dc]">
@@ -810,7 +843,9 @@ function Storefront() {
       {/* Mobile Bottom Navigation Bar */}
       <nav
         aria-label="Navigasi cepat mobile"
-        className="md:hidden fixed bottom-0 left-0 right-0 z-30 h-14 bg-[#fafaf8]/95 backdrop-blur-md border-t border-[#e4e0d8] grid grid-cols-4 items-center pb-[env(safe-area-inset-bottom)]"
+        className={`md:hidden fixed bottom-0 left-0 right-0 z-30 h-14 bg-[#fafaf8]/95 backdrop-blur-md border-t border-[#e4e0d8] grid items-center pb-[env(safe-area-inset-bottom)] ${
+          isAdmin ? 'grid-cols-4' : 'grid-cols-3'
+        }`}
       >
         <button
           type="button"
@@ -837,14 +872,16 @@ function Storefront() {
           <span className="text-[10px] font-semibold">Favorit</span>
         </button>
 
-        <button
-          type="button"
-          onClick={handleOpenAddProduct}
-          className="h-full flex flex-col items-center justify-center gap-0.5 text-[#5c2b35] cursor-pointer"
-        >
-          <Plus className="w-[18px] h-[18px]" />
-          <span className="text-[10px] font-semibold">Tambah</span>
-        </button>
+        {isAdmin && (
+          <button
+            type="button"
+            onClick={handleOpenAddProduct}
+            className="h-full flex flex-col items-center justify-center gap-0.5 text-[#5c2b35] cursor-pointer"
+          >
+            <Plus className="w-[18px] h-[18px]" />
+            <span className="text-[10px] font-semibold">Tambah</span>
+          </button>
+        )}
 
         <button
           type="button"
@@ -885,37 +922,41 @@ function Storefront() {
         onShowToast={showToast}
       />
 
-      <CatalogManagerDrawer
-        open={managerOpen}
-        products={catalogProducts}
-        stockMap={stockOverrides}
-        photoMap={photoOverrides}
-        onClose={() => setManagerOpen(false)}
-        onAddNew={() => {
-          setManagerOpen(false);
-          handleOpenAddProduct();
-        }}
-        onEditProduct={(product) => {
-          setManagerOpen(false);
-          handleOpenEditProduct(product);
-        }}
-        onDeleteLocalProduct={handleDeleteLocalProduct}
-        onRemovePhotoOverride={handleRemovePhotoOverride}
-        onShowToast={showToast}
-      />
+      {isAdmin && (
+        <>
+          <CatalogManagerDrawer
+            open={managerOpen}
+            products={catalogProducts}
+            stockMap={stockOverrides}
+            photoMap={photoOverrides}
+            onClose={() => setManagerOpen(false)}
+            onAddNew={() => {
+              setManagerOpen(false);
+              handleOpenAddProduct();
+            }}
+            onEditProduct={(product) => {
+              setManagerOpen(false);
+              handleOpenEditProduct(product);
+            }}
+            onDeleteLocalProduct={handleDeleteLocalProduct}
+            onRemovePhotoOverride={handleRemovePhotoOverride}
+            onShowToast={showToast}
+          />
 
-      <ProductFormModal
-        open={productFormOpen}
-        initialProduct={editingProduct}
-        stockMap={stockOverrides}
-        photoMap={photoOverrides}
-        onClose={() => setProductFormOpen(false)}
-        onUpdateStock={handleUpdateStockOverride}
-        onSavePhotoOverride={handleSavePhotoOverride}
-        onRemovePhotoOverride={handleRemovePhotoOverride}
-        onSaveLocalProduct={handleSaveLocalProduct}
-        onShowToast={showToast}
-      />
+          <ProductFormModal
+            open={productFormOpen}
+            initialProduct={editingProduct}
+            stockMap={stockOverrides}
+            photoMap={photoOverrides}
+            onClose={() => setProductFormOpen(false)}
+            onUpdateStock={handleUpdateStockOverride}
+            onSavePhotoOverride={handleSavePhotoOverride}
+            onRemovePhotoOverride={handleRemovePhotoOverride}
+            onSaveLocalProduct={handleSaveLocalProduct}
+            onShowToast={showToast}
+          />
+        </>
+      )}
 
       {toastMessage && (
         <div

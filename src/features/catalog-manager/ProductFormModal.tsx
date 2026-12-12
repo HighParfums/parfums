@@ -92,13 +92,17 @@ export function ProductFormModal({
     }
   }, [open, initialProduct, stockMap, photoMap]);
 
-  if (!open) return null;
+  if (!open || !isAdmin) return null;
 
   const isEditing = Boolean(initialProduct);
   const categoryPreview = `${audience} · ${stripAudiencePrefix(category || 'Eau de Parfum') || 'Eau de Parfum'}`;
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (!isAdmin) {
+      onShowToast('Akses ditolak: fitur ini khusus admin.');
+      return;
+    }
 
     const cleanName = sanitizeText(name, LIMITS.MAX_NAME_LENGTH);
     const aromaPart = stripAudiencePrefix(category || 'Eau de Parfum') || 'Eau de Parfum';
@@ -304,12 +308,6 @@ export function ProductFormModal({
 
         <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto flex flex-col">
           <div className="p-4 sm:p-6 space-y-5 flex-1">
-            {!isAdmin && (
-              <div className="rounded-xl bg-[#f3f1ed] border border-[#e4e0d8] px-3.5 py-2.5 text-xs text-[#5b554f] leading-relaxed">
-                Produk dan foto baru langsung tampil di katalog perangkat ini. Masuk sebagai admin untuk menyimpan permanen ke Firestore.
-              </div>
-            )}
-
             <ProductPhotoUploader
               productName={name}
               categoryPreview={categoryPreview}
