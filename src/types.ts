@@ -19,6 +19,8 @@ export const LIMITS = {
   MAX_REVIEW_PHOTO_LENGTH: 150000,
   MAX_HERO_TITLE_LENGTH: 80,
   MAX_HERO_SUBTITLE_LENGTH: 180,
+  MAX_CANCEL_REASON_LENGTH: 400,
+  MAX_CANCEL_NOTE_LENGTH: 300,
 } as const;
 
 export const COURIER_OPTIONS = [
@@ -103,6 +105,8 @@ export interface OrderItem {
   quantity: number;
 }
 
+export type CancelRequestStatus = 'none' | 'requested' | 'approved' | 'rejected';
+
 export interface Order {
   id: string;
   customerUid: string;
@@ -124,6 +128,11 @@ export interface Order {
   midtransSnapToken?: string;
   midtransRedirectUrl?: string;
   paidAt?: string;
+  cancelStatus?: CancelRequestStatus;
+  cancelReason?: string;
+  cancelRequestedAt?: string;
+  cancelAdminNote?: string;
+  cancelResolvedAt?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -234,6 +243,27 @@ export function buildDanaWhatsAppMessage(order: DanaWhatsAppOrderInput): string 
 
 export function buildDanaWhatsAppUrl(order: DanaWhatsAppOrderInput): string {
   const message = buildDanaWhatsAppMessage(order);
+  return `https://wa.me/${ADMIN_WHATSAPP_WA_NUMBER}?text=${encodeURIComponent(message)}`;
+}
+
+export function buildCancelOrderWhatsAppUrl(input: {
+  orderId: string;
+  customerName: string;
+  total: number;
+  isPaid: boolean;
+  reason: string;
+}): string {
+  const message = [
+    'Halo Admin High Parfums, saya mengajukan *Konfirmasi Pembatalan Pesanan*:',
+    '',
+    `ID Pesanan: #${input.orderId}`,
+    `Nama Pelanggan: ${input.customerName}`,
+    `Status Pembayaran: ${input.isPaid ? 'Sudah Dibayar' : 'Belum Dibayar'}`,
+    `Total Pesanan: ${formatRupiah(input.total)}`,
+    `Alasan Pembatalan: ${input.reason}`,
+    '',
+    'Mohon konfirmasi pembatalan pesanan saya melalui akun Admin. Terima kasih.',
+  ].join('\n');
   return `https://wa.me/${ADMIN_WHATSAPP_WA_NUMBER}?text=${encodeURIComponent(message)}`;
 }
 

@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  AlertCircle,
   BarChart3,
+  Check,
   Edit3,
   Image as ImageIcon,
   MessageSquare,
@@ -12,6 +14,7 @@ import {
   Star,
   Store,
   Trash2,
+  X,
 } from 'lucide-react';
 import {
   collection,
@@ -101,6 +104,8 @@ export function AdminPanel({
   const [reviewProductFilter, setReviewProductFilter] = useState<string>('all');
   const [adminOrders, setAdminOrders] = useState<Order[]>([]);
   const [ordersLoaded, setOrdersLoaded] = useState(false);
+  const [cancelAdminNotes, setCancelAdminNotes] = useState<Record<string, string>>({});
+  const [resolvingCancelId, setResolvingCancelId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isAdmin) {
@@ -154,6 +159,11 @@ export function AdminPanel({
     if (reviewProductFilter === 'all') return allReviews;
     return allReviews.filter((r) => r.productId === reviewProductFilter);
   }, [allReviews, reviewProductFilter]);
+
+  const pendingCancelOrders = useMemo(
+    () => adminOrders.filter((o) => o.cancelStatus === 'requested'),
+    [adminOrders],
+  );
 
   if (!isAdmin) return null;
 
@@ -300,6 +310,56 @@ export function AdminPanel({
     }
   };
 
+  const handleResolveCancelRequest = async (
+    order: Order,
+    decision: 'approved' | 'rejected',
+  ) => {
+    setResolvingCancelId(order.id);
+    const rawNote = cancelAdminNotes[order.id] ?? '';
+    const cleanNote = sanitizeText(
+      rawNote ||
+        (decision === 'approved'
+          ? order.paymentStatus === 'paid' || order.status === 'Diproses'
+            ? 'Pembatalan dikonfirmasi admin. Pengembalian dana diproses.'
+            : 'Pembatalan dikonfirmasi admin.'
+          : 'Pengajuan pembatalan ditolak oleh admin.'),
+      LIMITS.MAX_CANCEL_NOTE_LENGTH,
+    );
+
+    try {
+      if (decision === 'approved') {
+        const wasPaid = order.paymentStatus === 'paid' || order.status === 'Diproses';
+        await updateDoc(doc(db, 'orders', order.id), {
+          status: 'Dibatalkan',
+          paymentStatus: wasPaid ? 'refunded' : 'cancelled',
+          cancelStatus: 'approved',
+          cancelAdminNote: cleanNote,
+          cancelResolvedAt: new Date().toISOString(),
+          updatedAt: serverTimestamp(),
+        });
+        onShowToast('Pembatalan pesanan dikonfirmasi oleh Admin.');
+      } else {
+        await updateDoc(doc(db, 'orders', order.id), {
+          cancelStatus: 'rejected',
+          cancelAdminNote: cleanNote,
+          cancelResolvedAt: new Date().toISOString(),
+          updatedAt: serverTimestamp(),
+        });
+        onShowToast('Pengajuan pembatalan ditolak.');
+      }
+      setCancelAdminNotes((prev) => {
+        const copy = { ...prev };
+        delete copy[order.id];
+        return copy;
+      });
+    } catch (error) {
+      console.error('Gagal memproses konfirmasi pembatalan:', error);
+      onShowToast('Gagal memproses konfirmasi pembatalan.');
+    } finally {
+      setResolvingCancelId(null);
+    }
+  };
+
   return (
     <section
       id="admin"
@@ -393,21 +453,51 @@ export function AdminPanel({
             }`}
           >
             <PackageCheck className="w-3.5 h-3.5 text-[#8f6c43]" />
-            <span>Pesanan ({adminOrders.length})</span>
+            <span>
+              Pesanan ({adminOrders.length})
+              {pendingCancelOrders.length > 0
+                ? ` · ${pendingCancelOrders.length} Batal`
+                : ''}
+            </span>
           </button>
         </div>
       </div>
 
       {activeTab === 'dashboard' && (
-        <AdminSalesDashboard
-          products={products}
-          orders={adminOrders}
-          ordersLoaded={ordersLoaded}
-          stockMap={stockMap}
-          photoMap={photoMap}
-          reviewsByProduct={reviewsByProduct}
-          onEditProduct={onOpenEditProduct}
-        />
+        <div className="space-y-4">
+          {pendingCancelOrders.length > 0 && (
+            <div className="bg-[#faf6ef] border border-[#e7dcc7] rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-2.5">
+                <AlertCircle className="w-4 h-4 text-[#9f2f2f] shrink-0 mt-0.5" />
+                <div>
+                  <p className="text-xs sm:text-sm font-semibold text-[#181514]">
+                    {pendingCancelOrders.length} pengajuan pembatalan pesanan menunggu konfirmasi Anda
+                  </p>
+                  <p className="text-xs text-[#6b655f]">
+                    Tinjau alasan pembatalan dari pelanggan dan konfirmasi atau tolak melalui menu Pesanan.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => onChangeTab('orders')}
+                className="min-h-[40px] px-4 py-2 bg-[#181514] hover:bg-[#5c2b35] text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer shrink-0 self-start sm:self-auto whitespace-nowrap"
+              >
+                Tinjau Pembatalan
+              </button>
+            </div>
+          )}
+
+          <AdminSalesDashboard
+            products={products}
+            orders={adminOrders}
+            ordersLoaded={ordersLoaded}
+            stockMap={stockMap}
+            photoMap={photoMap}
+            reviewsByProduct={reviewsByProduct}
+            onEditProduct={onOpenEditProduct}
+          />
+        </div>
       )}
 
       {activeTab === 'beranda' && (
@@ -706,88 +796,210 @@ export function AdminPanel({
       )}
 
       {activeTab === 'orders' && (
-        <div className="bg-white border border-[#e4e0d8] rounded-2xl p-4 sm:p-6 space-y-4">
-          <div className="flex items-center justify-between">
-            <h3 className="font-serif text-xl font-semibold text-[#181514] flex items-center gap-2">
-              <PackageCheck className="w-4 h-4 text-[#8f6c43]" />
-              <span>Daftar Pesanan Pelanggan</span>
-            </h3>
-            <span className="text-xs text-[#787169] tabular-nums">
-              {adminOrders.length} pesanan
-            </span>
-          </div>
-
-          {adminOrders.length === 0 ? (
-            <p className="text-xs text-[#6b655f]">Belum ada pesanan masuk.</p>
-          ) : (
-            <div className="divide-y divide-[#efece5]">
-              {adminOrders.map((order) => (
-                <div key={order.id} className="py-4 space-y-2">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="text-sm font-semibold text-[#181514]">
-                        {order.customerName}{' '}
-                        <span className="font-normal text-xs text-[#6b655f]">
-                          ({order.customerEmail})
-                        </span>
-                      </p>
-                      <p className="text-xs text-[#6b655f]">
-                        WA: {order.phone} · {order.courier} · {order.payment}
-                      </p>
-                      {(order.paymentStatus || order.midtransPaymentType || order.midtransTransactionId) && (
-                        <p className="text-[11px] text-[#5c2b35] font-medium mt-0.5">
-                          Bayar: {formatPaymentStatusLabel(order.paymentStatus)}
-                          {order.midtransPaymentType
-                            ? ` · ${order.midtransPaymentType.toUpperCase()}`
-                            : ''}
-                          {order.midtransTransactionId
-                            ? ` · Tx ${order.midtransTransactionId}`
-                            : ''}
-                        </p>
-                      )}
-                      <p className="text-xs text-[#6b655f] mt-0.5">{order.address}</p>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-                      <span className="text-sm font-bold text-[#181514] tabular-nums">
-                        {formatRupiah(order.total)}
-                      </span>
-                      {order.payment === MIDTRANS_PAYMENT_METHOD && (
-                        <button
-                          type="button"
-                          disabled={syncingOrderId === order.id}
-                          onClick={() => void handleSyncMidtransOrder(order)}
-                          className="min-h-[40px] inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-[#5c2b35] bg-[#f4ecee] hover:bg-[#ebd9de] rounded-lg cursor-pointer disabled:opacity-50"
-                        >
-                          <RefreshCw className="w-3 h-3" />
-                          <span>
-                            {syncingOrderId === order.id ? 'Cek...' : 'Cek Midtrans'}
-                          </span>
-                        </button>
-                      )}
-                      <select
-                        value={order.status}
-                        onChange={(e) =>
-                          void handleUpdateOrderStatus(order.id, e.target.value as OrderStatus)
-                        }
-                        className="min-h-[40px] px-3 py-1.5 text-xs bg-white border border-[#ded9cf] rounded-lg font-semibold text-[#5c2b35]"
-                        aria-label={`Ubah status pesanan ${order.id}`}
-                      >
-                        {ORDER_STATUSES.map((status) => (
-                          <option key={status} value={status}>
-                            {status}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-                  <p className="text-xs text-[#5b554f]">
-                    Item: {order.items.map((i) => `${i.name} ×${i.quantity}`).join(', ')}
-                  </p>
+        <div className="space-y-5">
+          {pendingCancelOrders.length > 0 && (
+            <div className="bg-[#faf6ef] border border-[#e7dcc7] rounded-2xl p-4 sm:p-6 space-y-4">
+              <div className="flex items-center justify-between gap-3 pb-3 border-b border-[#e7dcc7]">
+                <div className="flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 text-[#9f2f2f]" />
+                  <h3 className="font-serif text-xl font-semibold text-[#181514]">
+                    Konfirmasi Pembatalan Pesanan ({pendingCancelOrders.length})
+                  </h3>
                 </div>
-              ))}
+                <span className="text-xs font-semibold text-[#9f2f2f]">
+                  Perlu Tindakan Admin
+                </span>
+              </div>
+
+              <div className="space-y-3.5">
+                {pendingCancelOrders.map((order) => {
+                  const isPaid = order.paymentStatus === 'paid' || order.status === 'Diproses';
+                  const isResolving = resolvingCancelId === order.id;
+
+                  return (
+                    <div
+                      key={`cancel-${order.id}`}
+                      className="bg-white border border-[#e4e0d8] rounded-xl p-4 space-y-3"
+                    >
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <div className="min-w-0 space-y-0.5">
+                          <p className="text-sm font-semibold text-[#181514]">
+                            {order.customerName}{' '}
+                            <span className="font-normal text-xs text-[#6b655f]">
+                              ({order.customerEmail})
+                            </span>
+                          </p>
+                          <p className="text-xs text-[#6b655f]">
+                            ID #{order.id.slice(0, 12)} · WA {order.phone} ·{' '}
+                            <strong className={isPaid ? 'text-[#35634f]' : 'text-[#8f6c43]'}>
+                              {isPaid
+                                ? 'Sudah Dibayar (Perlu Refund jika disetujui)'
+                                : formatPaymentStatusLabel(order.paymentStatus)}
+                            </strong>
+                          </p>
+                        </div>
+
+                        <span className="text-sm font-bold text-[#181514] tabular-nums shrink-0">
+                          {formatRupiah(order.total)}
+                        </span>
+                      </div>
+
+                      <p className="text-xs text-[#5b554f]">
+                        Item: {order.items.map((i) => `${i.name} ×${i.quantity}`).join(', ')}
+                      </p>
+
+                      <div className="bg-[#fdf8f3] border border-[#ebe0d1] rounded-lg p-3 text-xs space-y-1">
+                        <p className="font-semibold text-[#8f6c43]">
+                          Alasan Pembatalan Pelanggan:
+                        </p>
+                        <p className="text-[#181514] leading-relaxed">
+                          "{order.cancelReason || 'Tidak ada keterangan tertulis.'}"
+                        </p>
+                      </div>
+
+                      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 pt-1">
+                        <input
+                          type="text"
+                          maxLength={LIMITS.MAX_CANCEL_NOTE_LENGTH}
+                          value={cancelAdminNotes[order.id] ?? ''}
+                          onChange={(e) =>
+                            setCancelAdminNotes((prev) => ({
+                              ...prev,
+                              [order.id]: e.target.value,
+                            }))
+                          }
+                          placeholder="Catatan admin untuk pelanggan (opsional)..."
+                          className="flex-1 min-h-[40px] px-3 py-2 text-base sm:text-xs bg-[#fafaf8] border border-[#ded9cf] rounded-lg focus:outline-none focus:border-[#5c2b35]"
+                        />
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            disabled={isResolving}
+                            onClick={() => void handleResolveCancelRequest(order, 'rejected')}
+                            className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 bg-white border border-[#ded9cf] hover:border-[#181514] text-xs font-semibold text-[#181514] rounded-lg cursor-pointer disabled:opacity-50"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                            <span>Tolak Batal</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={isResolving}
+                            onClick={() => void handleResolveCancelRequest(order, 'approved')}
+                            className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-[#9f2f2f] hover:bg-[#7d2222] text-white text-xs font-semibold rounded-lg cursor-pointer disabled:opacity-50"
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                            <span>
+                              {isResolving ? 'Memproses...' : 'Konfirmasi Batalkan'}
+                            </span>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           )}
+
+          <div className="bg-white border border-[#e4e0d8] rounded-2xl p-4 sm:p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="font-serif text-xl font-semibold text-[#181514] flex items-center gap-2">
+                <PackageCheck className="w-4 h-4 text-[#8f6c43]" />
+                <span>Daftar Pesanan Pelanggan</span>
+              </h3>
+              <span className="text-xs text-[#787169] tabular-nums">
+                {adminOrders.length} pesanan
+              </span>
+            </div>
+
+            {adminOrders.length === 0 ? (
+              <p className="text-xs text-[#6b655f]">Belum ada pesanan masuk.</p>
+            ) : (
+              <div className="divide-y divide-[#efece5]">
+                {adminOrders.map((order) => (
+                  <div key={order.id} className="py-4 space-y-2">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-[#181514]">
+                          {order.customerName}{' '}
+                          <span className="font-normal text-xs text-[#6b655f]">
+                            ({order.customerEmail})
+                          </span>
+                        </p>
+                        <p className="text-xs text-[#6b655f]">
+                          WA: {order.phone} · {order.courier} · {order.payment}
+                        </p>
+                        {(order.paymentStatus || order.midtransPaymentType || order.midtransTransactionId) && (
+                          <p className="text-[11px] text-[#5c2b35] font-medium mt-0.5">
+                            Bayar: {formatPaymentStatusLabel(order.paymentStatus)}
+                            {order.midtransPaymentType
+                              ? ` · ${order.midtransPaymentType.toUpperCase()}`
+                              : ''}
+                            {order.midtransTransactionId
+                              ? ` · Tx ${order.midtransTransactionId}`
+                              : ''}
+                          </p>
+                        )}
+                        <p className="text-xs text-[#6b655f] mt-0.5">{order.address}</p>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                        <span className="text-sm font-bold text-[#181514] tabular-nums">
+                          {formatRupiah(order.total)}
+                        </span>
+                        {order.payment === MIDTRANS_PAYMENT_METHOD && (
+                          <button
+                            type="button"
+                            disabled={syncingOrderId === order.id}
+                            onClick={() => void handleSyncMidtransOrder(order)}
+                            className="min-h-[40px] inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-[#5c2b35] bg-[#f4ecee] hover:bg-[#ebd9de] rounded-lg cursor-pointer disabled:opacity-50"
+                          >
+                            <RefreshCw className="w-3 h-3" />
+                            <span>
+                              {syncingOrderId === order.id ? 'Cek...' : 'Cek Midtrans'}
+                            </span>
+                          </button>
+                        )}
+                        <select
+                          value={order.status}
+                          onChange={(e) =>
+                            void handleUpdateOrderStatus(order.id, e.target.value as OrderStatus)
+                          }
+                          className="min-h-[40px] px-3 py-1.5 text-xs bg-white border border-[#ded9cf] rounded-lg font-semibold text-[#5c2b35]"
+                          aria-label={`Ubah status pesanan ${order.id}`}
+                        >
+                          {ORDER_STATUSES.map((status) => (
+                            <option key={status} value={status}>
+                              {status}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                    <p className="text-xs text-[#5b554f]">
+                      Item: {order.items.map((i) => `${i.name} ×${i.quantity}`).join(', ')}
+                    </p>
+                    {order.cancelReason && (
+                      <p className="text-xs text-[#6b655f]">
+                        <strong className="text-[#9f2f2f]">
+                          {order.cancelStatus === 'requested'
+                            ? 'Pengajuan Batal'
+                            : order.cancelStatus === 'rejected'
+                              ? 'Batal Ditolak'
+                              : 'Alasan Batal'}
+                          :
+                        </strong>{' '}
+                        "{order.cancelReason}"
+                        {order.cancelAdminNote ? ` · Catatan: "${order.cancelAdminNote}"` : ''}
+                      </p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       )}
     </section>

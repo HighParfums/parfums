@@ -65,6 +65,7 @@ interface CartCheckoutDrawerProps {
   onUpdateQty: (productId: string, delta: number) => void;
   onRemoveItem: (productId: string) => void;
   onOrderSuccess: (orderId: string, orderedItems: OrderItem[]) => void;
+  onViewOrders?: () => void;
   onShowToast: (message: string) => void;
 }
 
@@ -97,6 +98,7 @@ export function CartCheckoutDrawer({
   onUpdateQty,
   onRemoveItem,
   onOrderSuccess,
+  onViewOrders,
   onShowToast,
 }: CartCheckoutDrawerProps) {
   const { user, profile, loginWithGoogle, updateShippingProfile } = useAuth();
@@ -876,20 +878,35 @@ export function CartCheckoutDrawer({
 
               <p className="text-xs text-[#645a56] leading-relaxed">
                 {confirmedReceipt.payment === MIDTRANS_PAYMENT_METHOD
-                  ? 'Pembayaran diverifikasi otomatis melalui Midtrans. Anda juga dapat memantau atau melanjutkan pembayaran dari menu Akun Saya.'
+                  ? 'Pembayaran diverifikasi otomatis melalui Midtrans. Anda juga dapat memantau atau melanjutkan pembayaran dari menu Pesanan.'
                   : `Klik "Chat WhatsApp Admin" di atas agar pesanan Anda langsung masuk ke WhatsApp admin (${ADMIN_WHATSAPP_NUMBER}) untuk proses pembayaran DANA.`}
               </p>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setConfirmedReceipt(null);
-                  onClose();
-                }}
-                className="w-full min-h-[44px] py-3 bg-[#181514] hover:bg-[#5c2b35] text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer"
-              >
-                Kembali ke Koleksi
-              </button>
+              <div className="flex flex-col sm:flex-row gap-2.5">
+                {onViewOrders && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setConfirmedReceipt(null);
+                      onClose();
+                      onViewOrders();
+                    }}
+                    className="flex-1 min-h-[44px] py-3 bg-[#5c2b35] hover:bg-[#492029] text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer"
+                  >
+                    Lihat Menu Pesanan
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConfirmedReceipt(null);
+                    onClose();
+                  }}
+                  className="flex-1 min-h-[44px] py-3 bg-[#181514] hover:bg-[#3f3a36] text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer"
+                >
+                  Kembali ke Koleksi
+                </button>
+              </div>
             </div>
           ) : items.length === 0 ? (
             <div className="py-16 text-center space-y-3">

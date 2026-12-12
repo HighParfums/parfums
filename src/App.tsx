@@ -5,6 +5,7 @@ import {
   Heart,
   Home as HomeIcon,
   LayoutGrid,
+  Package,
   Search,
   SlidersHorizontal,
   User as UserIcon,
@@ -30,6 +31,7 @@ import { CartCheckoutDrawer, type CartEntry } from './components/CartCheckoutDra
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { HomeHeroShowcase } from './components/HomeHeroShowcase';
 import { Navbar, type NavPageId } from './components/Navbar';
+import { OrdersPage } from './components/OrdersPage';
 import { ProductCard } from './components/ProductCard';
 import { ProductDetailModal } from './components/ProductDetailModal';
 import { AuthProvider, useAuth } from './context/AuthContext';
@@ -153,6 +155,7 @@ interface ParsedHashRoute {
 function parseHashRoute(hash: string): ParsedHashRoute {
   const clean = hash.replace(/^#\/?/, '').trim().toLowerCase();
   if (!clean) return { page: 'home' };
+  if (clean === 'pesanan') return { page: 'orders' };
   if (clean === 'tentang') return { page: 'about' };
   if (clean === 'akun') return { page: 'account' };
   if (clean.startsWith('admin')) {
@@ -186,6 +189,7 @@ function buildHashRoute(
   adminTab: AdminWorkspaceTab,
 ): string {
   if (page === 'home') return '#/';
+  if (page === 'orders') return '#/pesanan';
   if (page === 'about') return '#/tentang';
   if (page === 'account') return '#/akun';
   if (page === 'admin') {
@@ -255,7 +259,7 @@ function writeStoredStockOverrides(map: Record<string, number>) {
 }
 
 function Storefront() {
-  const { user, profile, authReady, isAdmin, authError, loginWithGoogle, clearAuthError } =
+  const { user, authReady, isAdmin, authError, loginWithGoogle, clearAuthError } =
     useAuth();
 
   const [firestoreProducts, setFirestoreProducts] = useState<Product[]>([]);
@@ -869,12 +873,6 @@ function Storefront() {
 
   const activeCategoryMeta = CATEGORY_PAGE_META[categoryFilter];
 
-  const displayName =
-    profile?.displayName ||
-    user?.displayName ||
-    user?.email?.split('@')[0] ||
-    'Akun Saya';
-
   return (
     <div id="top" className="min-h-screen flex flex-col bg-[#fafaf8] text-[#181514] pb-16 md:pb-0">
       {showPromoBanner && (
@@ -900,47 +898,12 @@ function Storefront() {
         activeCategory={categoryFilter}
         onNavigateHome={() => navigateTo('home')}
         onSelectCategory={handleSelectCategoryPage}
+        onNavigateOrders={() => navigateTo('orders')}
         onNavigateAbout={() => navigateTo('about')}
         onNavigateAccount={() => navigateTo('account')}
         onNavigateAdmin={() => handleOpenUnifiedAdminMenu('dashboard')}
         onOpenCart={() => setCartOpen(true)}
       />
-
-      {activePage !== 'account' && activePage !== 'admin' && (
-        <div className="max-w-[1200px] w-full mx-auto px-4 sm:px-6 pt-3 flex items-center justify-between gap-3 text-xs text-[#6b655f]">
-          {!authReady ? (
-            <span>Memeriksa sesi...</span>
-          ) : user ? (
-            <div className="flex items-center gap-2 min-w-0">
-              {user.photoURL ? (
-                <img
-                  src={user.photoURL}
-                  alt={displayName}
-                  referrerPolicy="no-referrer"
-                  className="w-5 h-5 rounded-full object-cover border border-[#ded9cf] shrink-0"
-                />
-              ) : (
-                <span className="w-5 h-5 rounded-full bg-[#181514] text-white text-[10px] font-semibold flex items-center justify-center shrink-0">
-                  {displayName[0]?.toUpperCase() || 'U'}
-                </span>
-              )}
-              <span className="truncate">
-                <strong className="font-semibold text-[#181514]">{displayName}</strong>
-                {isAdmin ? ' · Admin' : ''}
-              </span>
-            </div>
-          ) : (
-            <span className="truncate">Masuk untuk menyimpan alamat & pesanan.</span>
-          )}
-          <button
-            type="button"
-            onClick={() => (user ? navigateTo('account') : void loginWithGoogle())}
-            className="px-3 py-1.5 rounded-lg bg-white border border-[#e4e0d8] hover:border-[#5c2b35] font-semibold text-[#181514] hover:text-[#5c2b35] transition-colors cursor-pointer whitespace-nowrap shrink-0"
-          >
-            {user ? 'Profil Saya' : 'Masuk Google'}
-          </button>
-        </div>
-      )}
 
       <main className="max-w-[1200px] w-full mx-auto px-4 sm:px-6 pb-16 flex-1">
         {activePage === 'home' && (
@@ -1154,6 +1117,15 @@ function Storefront() {
           </section>
         )}
 
+        {activePage === 'orders' && (
+          <OrdersPage
+            products={catalogProducts}
+            onBackToStore={() => navigateTo('home')}
+            onExploreCatalog={() => handleSelectCategoryPage('Semua')}
+            onShowToast={showToast}
+          />
+        )}
+
         {activePage === 'about' && (
           <AboutPage
             onBackHome={() => navigateTo('home')}
@@ -1164,6 +1136,7 @@ function Storefront() {
         {activePage === 'account' && (
           <AccountPage
             onBackToStore={() => navigateTo('home')}
+            onOpenOrders={() => navigateTo('orders')}
             onShowToast={showToast}
           />
         )}
@@ -1234,9 +1207,7 @@ function Storefront() {
       {/* Mobile Bottom Navigation Bar */}
       <nav
         aria-label="Navigasi cepat mobile"
-        className={`md:hidden fixed bottom-0 left-0 right-0 z-30 h-14 bg-[#fafaf8]/95 backdrop-blur-md border-t border-[#e4e0d8] grid items-center pb-[env(safe-area-inset-bottom)] ${
-          isAdmin ? 'grid-cols-5' : 'grid-cols-4'
-        }`}
+        className="md:hidden fixed bottom-0 left-0 right-0 z-30 h-14 bg-[#fafaf8]/95 backdrop-blur-md border-t border-[#e4e0d8] grid grid-cols-5 items-center pb-[env(safe-area-inset-bottom)]"
       >
         <button
           type="button"
@@ -1264,22 +1235,16 @@ function Storefront() {
 
         <button
           type="button"
-          onClick={() => handleSelectCategoryPage('Favorit')}
+          onClick={() => navigateTo('orders')}
           className={`h-full flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
-            activePage === 'category' && categoryFilter === 'Favorit'
-              ? 'text-[#5c2b35]'
-              : 'text-[#787169]'
+            activePage === 'orders' ? 'text-[#5c2b35]' : 'text-[#787169]'
           }`}
         >
-          <Heart
-            className={`w-[18px] h-[18px] ${
-              activePage === 'category' && categoryFilter === 'Favorit' ? 'fill-[#5c2b35]' : ''
-            }`}
-          />
-          <span className="text-[10px] font-semibold">Favorit</span>
+          <Package className="w-[18px] h-[18px]" />
+          <span className="text-[10px] font-semibold">Pesanan</span>
         </button>
 
-        {isAdmin && (
+        {isAdmin ? (
           <button
             type="button"
             onClick={() => handleOpenUnifiedAdminMenu('dashboard')}
@@ -1289,6 +1254,23 @@ function Storefront() {
           >
             <SlidersHorizontal className="w-[18px] h-[18px]" />
             <span className="text-[10px] font-semibold">Admin</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => handleSelectCategoryPage('Favorit')}
+            className={`h-full flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
+              activePage === 'category' && categoryFilter === 'Favorit'
+                ? 'text-[#5c2b35]'
+                : 'text-[#787169]'
+            }`}
+          >
+            <Heart
+              className={`w-[18px] h-[18px] ${
+                activePage === 'category' && categoryFilter === 'Favorit' ? 'fill-[#5c2b35]' : ''
+              }`}
+            />
+            <span className="text-[10px] font-semibold">Favorit</span>
           </button>
         )}
 
@@ -1324,6 +1306,7 @@ function Storefront() {
         onUpdateQty={handleUpdateQty}
         onRemoveItem={handleRemoveItem}
         onOrderSuccess={handleOrderSuccess}
+        onViewOrders={() => navigateTo('orders')}
         onShowToast={showToast}
       />
 

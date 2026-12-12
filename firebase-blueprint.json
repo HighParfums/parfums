@@ -327,6 +327,32 @@
           "description": "Settlement timestamp reported by Midtrans",
           "maxLength": 64
         },
+        "cancelStatus": {
+          "type": "string",
+          "description": "Customer cancellation confirmation workflow status",
+          "enum": ["none", "requested", "approved", "rejected"],
+          "maxLength": 20
+        },
+        "cancelReason": {
+          "type": "string",
+          "description": "Reason provided by customer when requesting cancellation",
+          "maxLength": 400
+        },
+        "cancelRequestedAt": {
+          "type": "string",
+          "description": "ISO timestamp when cancellation was requested",
+          "maxLength": 64
+        },
+        "cancelAdminNote": {
+          "type": "string",
+          "description": "Optional confirmation or rejection note from admin",
+          "maxLength": 300
+        },
+        "cancelResolvedAt": {
+          "type": "string",
+          "description": "ISO timestamp when admin approved or rejected the cancellation",
+          "maxLength": 64
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"

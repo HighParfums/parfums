@@ -1,60 +1,30 @@
 import { useEffect, useState } from 'react';
 import {
   ArrowLeft,
-  CreditCard,
+  ArrowUpRight,
   LogOut,
   MapPin,
-  MessageCircle,
   Package,
-  RefreshCw,
   ShieldCheck,
   User as UserIcon,
 } from 'lucide-react';
-import {
-  collection,
-  doc,
-  limit,
-  onSnapshot,
-  query,
-  serverTimestamp,
-  updateDoc,
-  where,
-} from 'firebase/firestore';
 import { useAuth } from '../context/AuthContext';
-import { db } from '../firebase';
-import {
-  ADMIN_WHATSAPP_NUMBER,
-  buildDanaWhatsAppUrl,
-  DANA_PAYMENT_METHOD,
-  formatPaymentStatusLabel,
-  formatRupiah,
-  LIMITS,
-  MIDTRANS_PAYMENT_METHOD,
-  sanitizeText,
-  type Order,
-} from '../types';
-import {
-  createMidtransTransaction,
-  fetchMidtransConfig,
-  openMidtransSnap,
-  verifyMidtransStatus,
-  type MidtransVerifyResponse,
-} from '../utils/midtrans';
-import {
-  MidtransPaymentModal,
-  type SandboxPaymentResult,
-} from './MidtransPaymentModal';
+import { LIMITS } from '../types';
 
 interface AccountPageProps {
   onBackToStore: () => void;
+  onOpenOrders: () => void;
   onShowToast: (message: string) => void;
 }
 
-export function AccountPage({ onBackToStore, onShowToast }: AccountPageProps) {
+export function AccountPage({
+  onBackToStore,
+  onOpenOrders,
+  onShowToast,
+}: AccountPageProps) {
   const {
     user,
     profile,
-    authReady,
     isAdmin,
     authLoading,
     loginWithGoogle,
@@ -62,65 +32,16 @@ export function AccountPage({ onBackToStore, onShowToast }: AccountPageProps) {
     updateShippingProfile,
   } = useAuth();
 
-  const [activeTab, setActiveTab] = useState<'profile' | 'orders'>('profile');
   const [displayName, setDisplayName] = useState('');
   const [phone, setPhone] = useState('');
   const [defaultAddress, setDefaultAddress] = useState('');
   const [savingProfile, setSavingProfile] = useState(false);
-  const [orders, setOrders] = useState<Order[]>([]);
-  const [loadingOrders, setLoadingOrders] = useState(false);
-  const [busyOrderId, setBusyOrderId] = useState<string | null>(null);
-  const [sandboxModalOrder, setSandboxModalOrder] = useState<{
-    orderId: string;
-    midtransOrderId: string;
-    total: number;
-    email: string;
-    customerName: string;
-    notice?: string;
-  } | null>(null);
 
   useEffect(() => {
     setDisplayName(profile?.displayName || user?.displayName || '');
     setPhone(profile?.phone || '');
     setDefaultAddress(profile?.defaultAddress || '');
   }, [profile, user]);
-
-  useEffect(() => {
-    if (!authReady || !user) {
-      setOrders([]);
-      return;
-    }
-
-    setLoadingOrders(true);
-    const q = query(
-      collection(db, 'orders'),
-      where('customerUid', '==', user.uid),
-      limit(25),
-    );
-
-    const unsubscribe = onSnapshot(
-      q,
-      (snapshot) => {
-        const list = snapshot.docs.map((d) => ({
-          id: d.id,
-          ...(d.data() as Omit<Order, 'id'>),
-        }));
-        list.sort((a, b) => {
-          const tA = (a.createdAt as { seconds?: number } | undefined)?.seconds ?? 0;
-          const tB = (b.createdAt as { seconds?: number } | undefined)?.seconds ?? 0;
-          return tB - tA;
-        });
-        setOrders(list);
-        setLoadingOrders(false);
-      },
-      (error) => {
-        setLoadingOrders(false);
-        console.warn('Gagal memuat riwayat pesanan:', error);
-      },
-    );
-
-    return unsubscribe;
-  }, [authReady, user]);
 
   const handleSaveProfile = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -141,207 +62,6 @@ export function AccountPage({ onBackToStore, onShowToast }: AccountPageProps) {
     }
   };
 
-  const handleCancelOrder = async (orderId: string) => {
-    try {
-      await updateDoc(doc(db, 'orders', orderId), {
-        status: 'Dibatalkan',
-        paymentStatus: 'cancelled',
-        updatedAt: serverTimestamp(),
-      });
-      onShowToast('Pesanan berhasil dibatalkan.');
-    } catch (error) {
-      console.error('Gagal membatalkan pesanan:', error);
-      onShowToast('Gagal membatalkan pesanan.');
-    }
-  };
-
-  const handleSyncMidtransOrder = async (order: Order) => {
-    if (!user) return;
-    setBusyOrderId(order.id);
-    try {
-      const cfg = await fetchMidtransConfig();
-      if (!cfg.configured) {
-        onShowToast('Klik "Bayar Sekarang" untuk membuka popup pembayaran.');
-        return;
-      }
-
-      const idToken = await user.getIdToken();
-      const verified = await verifyMidtransStatus(idToken, order.id, order.midtransOrderId);
-      await updateDoc(doc(db, 'orders', order.id), {
-        status: verified.mappedOrderStatus,
-        paymentStatus: verified.paymentStatus,
-        midtransOrderId: sanitizeText(verified.midtransOrderId, LIMITS.MAX_MIDTRANS_ID_LENGTH),
-        midtransTransactionId: sanitizeText(
-          verified.transactionId,
-          LIMITS.MAX_MIDTRANS_ID_LENGTH,
-        ),
-        midtransPaymentType: sanitizeText(
-          verified.paymentType,
-          LIMITS.MAX_PAYMENT_TYPE_LENGTH,
-        ),
-        paidAt: sanitizeText(
-          verified.settlementTime || (verified.paymentStatus === 'paid' ? new Date().toISOString() : ''),
-          LIMITS.MAX_PAID_AT_LENGTH,
-        ),
-        updatedAt: serverTimestamp(),
-      });
-      onShowToast(`Status pembayaran: ${formatPaymentStatusLabel(verified.paymentStatus)}.`);
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : 'Gagal memeriksa status Midtrans.';
-      onShowToast(msg);
-    } finally {
-      setBusyOrderId(null);
-    }
-  };
-
-  const handleSandboxModalComplete = async (result: SandboxPaymentResult) => {
-    const activeOrder = sandboxModalOrder;
-    setSandboxModalOrder(null);
-    if (!activeOrder) return;
-
-    if (result.outcome === 'close') {
-      onShowToast('Jendela pembayaran ditutup.');
-      return;
-    }
-
-    const isPaid = result.outcome === 'success';
-    const nextStatus = isPaid ? 'Diproses' : 'Menunggu pembayaran';
-    const nextPaymentStatus = isPaid ? 'paid' : 'pending';
-
-    try {
-      await updateDoc(doc(db, 'orders', activeOrder.orderId), {
-        status: nextStatus,
-        paymentStatus: nextPaymentStatus,
-        midtransOrderId: sanitizeText(activeOrder.midtransOrderId, LIMITS.MAX_MIDTRANS_ID_LENGTH),
-        midtransTransactionId: sanitizeText(result.transactionId || '', LIMITS.MAX_MIDTRANS_ID_LENGTH),
-        midtransPaymentType: sanitizeText(result.paymentType || '', LIMITS.MAX_PAYMENT_TYPE_LENGTH),
-        paidAt: sanitizeText(
-          isPaid ? result.settlementTime || new Date().toISOString() : '',
-          LIMITS.MAX_PAID_AT_LENGTH,
-        ),
-        updatedAt: serverTimestamp(),
-      });
-      onShowToast(
-        isPaid
-          ? 'Pembayaran berhasil dan terverifikasi.'
-          : 'Menunggu penyelesaian pembayaran.',
-      );
-    } catch (error) {
-      console.error('Gagal memperbarui status pembayaran:', error);
-      onShowToast('Status pembayaran gagal disimpan.');
-    }
-  };
-
-  const handlePayWithMidtrans = async (order: Order) => {
-    if (!user) return;
-    setBusyOrderId(order.id);
-    try {
-      const cfg = await fetchMidtransConfig();
-      if (!cfg.configured) {
-        const fallbackMidtransId =
-          order.midtransOrderId ||
-          `${order.id.slice(0, 32)}-${Date.now().toString(36)}`.slice(0, 50);
-        setSandboxModalOrder({
-          orderId: order.id,
-          midtransOrderId: fallbackMidtransId,
-          total: order.total,
-          email: order.customerEmail || user.email || '',
-          customerName: order.customerName || user.displayName || 'Pelanggan',
-        });
-        return;
-      }
-
-      const idToken = await user.getIdToken();
-
-      let snapToken = order.midtransSnapToken;
-      let midtransOrderId = order.midtransOrderId;
-      let snapCfg = cfg;
-
-      if (!snapToken || !midtransOrderId) {
-        const tx = await createMidtransTransaction(idToken, order.id);
-        snapToken = tx.token;
-        midtransOrderId = tx.midtransOrderId;
-        if (tx.snapJsUrl) {
-          snapCfg = {
-            ...cfg,
-            snapJsUrl: tx.snapJsUrl,
-            isProduction: tx.isProduction ?? cfg.isProduction,
-          };
-        }
-
-        await updateDoc(doc(db, 'orders', order.id), {
-          midtransOrderId: sanitizeText(tx.midtransOrderId, LIMITS.MAX_MIDTRANS_ID_LENGTH),
-          midtransSnapToken: sanitizeText(tx.token, LIMITS.MAX_SNAP_TOKEN_LENGTH),
-          midtransRedirectUrl: sanitizeText(tx.redirectUrl, LIMITS.MAX_REDIRECT_URL_LENGTH),
-          paymentStatus: 'pending',
-          updatedAt: serverTimestamp(),
-        }).catch((err) => console.warn('Gagal simpan token Snap:', err));
-      }
-
-      const outcome = await openMidtransSnap(snapToken, snapCfg);
-      let verified: MidtransVerifyResponse | null = null;
-      try {
-        verified = await verifyMidtransStatus(idToken, order.id, midtransOrderId);
-        await updateDoc(doc(db, 'orders', order.id), {
-          status: verified.mappedOrderStatus,
-          paymentStatus: verified.paymentStatus,
-          midtransOrderId: sanitizeText(verified.midtransOrderId, LIMITS.MAX_MIDTRANS_ID_LENGTH),
-          midtransTransactionId: sanitizeText(
-            verified.transactionId,
-            LIMITS.MAX_MIDTRANS_ID_LENGTH,
-          ),
-          midtransPaymentType: sanitizeText(
-            verified.paymentType,
-            LIMITS.MAX_PAYMENT_TYPE_LENGTH,
-          ),
-          paidAt: sanitizeText(
-            verified.settlementTime || (verified.paymentStatus === 'paid' ? new Date().toISOString() : ''),
-            LIMITS.MAX_PAID_AT_LENGTH,
-          ),
-          updatedAt: serverTimestamp(),
-        });
-      } catch (err) {
-        console.warn('Gagal memverifikasi status Midtrans:', err);
-      }
-
-      if (outcome.outcome === 'success' || verified?.paymentStatus === 'paid') {
-        onShowToast('Pembayaran Midtrans berhasil dan terverifikasi.');
-      } else if (outcome.outcome === 'error' || verified?.paymentStatus === 'failed') {
-        const reason = outcome.result?.status_message || 'Kendala dari jendela Snap Midtrans';
-        const fallbackMidtransId =
-          midtransOrderId ||
-          `${order.id.slice(0, 32)}-${Date.now().toString(36)}`.slice(0, 50);
-        setSandboxModalOrder({
-          orderId: order.id,
-          midtransOrderId: fallbackMidtransId,
-          total: order.total,
-          email: order.customerEmail || user.email || '',
-          customerName: order.customerName || user.displayName || 'Pelanggan',
-          notice: `Popup pembayaran dialihkan karena Midtrans Snap mengembalikan kendala (${reason}). Pilih metode di bawah untuk menyelesaikan pembayaran.`,
-        });
-      } else if (outcome.outcome === 'pending' || verified?.paymentStatus === 'pending') {
-        onShowToast('Menunggu penyelesaian pembayaran.');
-      } else {
-        onShowToast('Jendela pembayaran ditutup.');
-      }
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : 'Gagal membuka pembayaran Midtrans.';
-      const fallbackMidtransId =
-        order.midtransOrderId ||
-        `${order.id.slice(0, 32)}-${Date.now().toString(36)}`.slice(0, 50);
-      setSandboxModalOrder({
-        orderId: order.id,
-        midtransOrderId: fallbackMidtransId,
-        total: order.total,
-        email: order.customerEmail || user.email || '',
-        customerName: order.customerName || user.displayName || 'Pelanggan',
-        notice: `Popup pembayaran alternatif ditampilkan karena gateway mengembalikan kendala: ${msg}`,
-      });
-    } finally {
-      setBusyOrderId(null);
-    }
-  };
-
   return (
     <div className="max-w-4xl mx-auto w-full space-y-6 py-4 sm:py-6">
       <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#e8e4dc]">
@@ -350,7 +70,7 @@ export function AccountPage({ onBackToStore, onShowToast }: AccountPageProps) {
             Beranda / Akun Pelanggan
           </p>
           <h1 className="font-serif text-3xl sm:text-4xl text-[#181514] mt-1">
-            {user ? 'Akun & Pesanan Saya' : 'Masuk ke High Parfums'}
+            {user ? 'Akun & Alamat Pengiriman' : 'Masuk ke High Parfums'}
           </h1>
         </div>
 
@@ -374,7 +94,7 @@ export function AccountPage({ onBackToStore, onShowToast }: AccountPageProps) {
               Selamat datang di High Parfums
             </h2>
             <p className="text-sm text-[#6b655f] leading-relaxed">
-              Masuk dengan Google untuk menyimpan alamat pengiriman dan memantau status pesanan Anda secara realtime.
+              Masuk dengan Google untuk menyimpan nama penerima, nomor WhatsApp, dan alamat pengiriman default Anda.
             </p>
           </div>
 
@@ -416,7 +136,7 @@ export function AccountPage({ onBackToStore, onShowToast }: AccountPageProps) {
               {user.photoURL ? (
                 <img
                   src={user.photoURL}
-                  alt={profile?.displayName || user.displayName || 'Foto Profil'}
+                  alt={profile?.displayName || user.displayName || 'Foto Akun'}
                   referrerPolicy="no-referrer"
                   className="w-14 h-14 rounded-full object-cover border border-[#ded9cf] shrink-0"
                 />
@@ -448,45 +168,32 @@ export function AccountPage({ onBackToStore, onShowToast }: AccountPageProps) {
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => void logout()}
-              className="inline-flex items-center justify-center gap-1.5 min-h-[42px] px-4 py-2 text-xs font-semibold text-[#5b554f] hover:text-[#9f2f2f] bg-[#fafaf8] border border-[#e4e0d8] hover:border-[#e6c9c9] rounded-xl cursor-pointer shrink-0 transition-colors self-start sm:self-auto"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              <span>Keluar</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto shrink-0">
+              <button
+                type="button"
+                onClick={onOpenOrders}
+                className="inline-flex items-center justify-center gap-1.5 min-h-[42px] px-4 py-2 text-xs font-semibold text-white bg-[#181514] hover:bg-[#5c2b35] rounded-xl cursor-pointer transition-colors"
+              >
+                <Package className="w-3.5 h-3.5" />
+                <span>Menu Pesanan</span>
+                <ArrowUpRight className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => void logout()}
+                className="inline-flex items-center justify-center gap-1.5 min-h-[42px] px-4 py-2 text-xs font-semibold text-[#5b554f] hover:text-[#9f2f2f] bg-[#fafaf8] border border-[#e4e0d8] hover:border-[#e6c9c9] rounded-xl cursor-pointer transition-colors"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>Keluar</span>
+              </button>
+            </div>
           </section>
 
-          <div className="grid grid-cols-2 p-1 bg-[#efece6] rounded-xl max-w-md">
-            <button
-              type="button"
-              onClick={() => setActiveTab('profile')}
-              className={`min-h-[42px] inline-flex items-center justify-center gap-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
-                activeTab === 'profile'
-                  ? 'bg-white text-[#181514] shadow-xs'
-                  : 'text-[#6b655f] hover:text-[#181514]'
-              }`}
-            >
-              <MapPin className="w-3.5 h-3.5" />
-              <span>Profil & Alamat</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('orders')}
-              className={`min-h-[42px] inline-flex items-center justify-center gap-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer tabular-nums ${
-                activeTab === 'orders'
-                  ? 'bg-white text-[#181514] shadow-xs'
-                  : 'text-[#6b655f] hover:text-[#181514]'
-              }`}
-            >
-              <Package className="w-3.5 h-3.5" />
-              <span>Pesanan ({orders.length})</span>
-            </button>
-          </div>
-
-          {activeTab === 'profile' ? (
-            <section className="bg-white border border-[#e4e0d8] rounded-2xl p-5 sm:p-7 space-y-5">
+          <section className="bg-white border border-[#e4e0d8] rounded-2xl p-5 sm:p-7 space-y-5">
+            <div className="flex items-start gap-3">
+              <div className="w-9 h-9 rounded-xl bg-[#f3f1ed] text-[#5c2b35] flex items-center justify-center shrink-0 mt-0.5">
+                <MapPin className="w-4 h-4" />
+              </div>
               <div>
                 <h3 className="font-serif text-2xl font-semibold text-[#181514]">
                   Informasi Pengiriman
@@ -495,200 +202,58 @@ export function AccountPage({ onBackToStore, onShowToast }: AccountPageProps) {
                   Data di bawah otomatis terisi saat Anda melakukan checkout pembelian parfum.
                 </p>
               </div>
+            </div>
 
-              <form onSubmit={handleSaveProfile} className="space-y-4">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <label className="block space-y-1.5">
-                    <span className="text-xs font-semibold text-[#4a4540]">Nama Lengkap</span>
-                    <input
-                      type="text"
-                      required
-                      maxLength={LIMITS.MAX_NAME_LENGTH}
-                      value={displayName}
-                      onChange={(e) => setDisplayName(e.target.value)}
-                      className="w-full min-h-[44px] px-3.5 py-2.5 text-base sm:text-sm bg-[#fafaf8] border border-[#e4e0d8] rounded-xl focus:outline-none focus:border-[#5c2b35]"
-                    />
-                  </label>
-
-                  <label className="block space-y-1.5">
-                    <span className="text-xs font-semibold text-[#4a4540]">Nomor WhatsApp</span>
-                    <input
-                      type="tel"
-                      maxLength={LIMITS.MAX_PHONE_LENGTH}
-                      value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
-                      placeholder="08xxxxxxxxxx"
-                      className="w-full min-h-[44px] px-3.5 py-2.5 text-base sm:text-sm bg-[#fafaf8] border border-[#e4e0d8] rounded-xl focus:outline-none focus:border-[#5c2b35]"
-                    />
-                  </label>
-                </div>
-
+            <form onSubmit={handleSaveProfile} className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <label className="block space-y-1.5">
-                  <span className="text-xs font-semibold text-[#4a4540]">Alamat Pengiriman</span>
-                  <textarea
-                    rows={3}
-                    maxLength={LIMITS.MAX_ADDRESS_LENGTH}
-                    value={defaultAddress}
-                    onChange={(e) => setDefaultAddress(e.target.value)}
-                    placeholder="Jalan, nomor rumah, kecamatan, kota, kode pos"
-                    className="w-full px-3.5 py-2.5 text-base sm:text-sm bg-[#fafaf8] border border-[#e4e0d8] rounded-xl focus:outline-none focus:border-[#5c2b35]"
+                  <span className="text-xs font-semibold text-[#4a4540]">Nama Lengkap</span>
+                  <input
+                    type="text"
+                    required
+                    maxLength={LIMITS.MAX_NAME_LENGTH}
+                    value={displayName}
+                    onChange={(e) => setDisplayName(e.target.value)}
+                    className="w-full min-h-[44px] px-3.5 py-2.5 text-base sm:text-sm bg-[#fafaf8] border border-[#e4e0d8] rounded-xl focus:outline-none focus:border-[#5c2b35]"
                   />
                 </label>
 
-                <button
-                  type="submit"
-                  disabled={savingProfile}
-                  className="min-h-[46px] px-6 py-2.5 bg-[#181514] hover:bg-[#5c2b35] text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer disabled:opacity-50"
-                >
-                  {savingProfile ? 'Menyimpan...' : 'Simpan Profil'}
-                </button>
-              </form>
-            </section>
-          ) : (
-            <section className="space-y-3">
-              {loadingOrders ? (
-                <div className="bg-white border border-[#e4e0d8] rounded-2xl p-8 text-center">
-                  <p className="text-xs text-[#6b655f]">Memuat riwayat pesanan...</p>
-                </div>
-              ) : orders.length === 0 ? (
-                <div className="bg-white border border-[#e8e4dc] rounded-2xl p-8 text-center space-y-2">
-                  <p className="font-serif text-xl text-[#181514]">Belum ada pesanan</p>
-                  <p className="text-xs text-[#6b655f]">
-                    Pesanan parfum Anda akan tercatat rapi di sini setelah checkout.
-                  </p>
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  {orders.map((order) => {
-                    const isMidtrans = order.payment === MIDTRANS_PAYMENT_METHOD;
-                    const isDana = order.payment === DANA_PAYMENT_METHOD;
-                    const isAwaitingPayment = order.status === 'Menunggu pembayaran';
-                    const canSendDanaWa =
-                      isDana &&
-                      order.status !== 'Dibatalkan' &&
-                      order.status !== 'Selesai';
-                    const canCancel =
-                      order.status === 'Menunggu pembayaran' ||
-                      order.status === 'Menunggu konfirmasi';
-                    const isBusy = busyOrderId === order.id;
+                <label className="block space-y-1.5">
+                  <span className="text-xs font-semibold text-[#4a4540]">Nomor WhatsApp</span>
+                  <input
+                    type="tel"
+                    maxLength={LIMITS.MAX_PHONE_LENGTH}
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    placeholder="08xxxxxxxxxx"
+                    className="w-full min-h-[44px] px-3.5 py-2.5 text-base sm:text-sm bg-[#fafaf8] border border-[#e4e0d8] rounded-xl focus:outline-none focus:border-[#5c2b35]"
+                  />
+                </label>
+              </div>
 
-                    return (
-                      <div
-                        key={order.id}
-                        className="border border-[#e4e0d8] bg-white rounded-2xl p-4 sm:p-5 space-y-3"
-                      >
-                        <div className="flex items-center justify-between gap-2 text-xs">
-                          <span className="font-mono text-[#6b655f] truncate">
-                            #{order.id.slice(0, 12)}
-                          </span>
-                          <span className="font-semibold text-[#5c2b35]">
-                            {order.status}
-                          </span>
-                        </div>
-                        <div className="text-xs text-[#181514] space-y-1">
-                          {order.items.map((item, idx) => (
-                            <div key={`${item.productId}-${idx}`} className="flex justify-between gap-2">
-                              <span className="truncate">
-                                {item.name} × {item.quantity}
-                              </span>
-                              <span className="tabular-nums shrink-0">
-                                {formatRupiah(item.price * item.quantity)}
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                        <div className="pt-2.5 border-t border-[#efece6] flex items-center justify-between text-xs gap-2">
-                          <span className="text-[#6b655f] truncate">
-                            {order.payment}
-                            {order.paymentStatus
-                              ? ` · ${formatPaymentStatusLabel(order.paymentStatus)}`
-                              : ''}
-                            {order.midtransPaymentType
-                              ? ` (${order.midtransPaymentType.toUpperCase()})`
-                              : ''}
-                          </span>
-                          <span className="font-bold text-[#181514] tabular-nums shrink-0">
-                            {formatRupiah(order.total)}
-                          </span>
-                        </div>
-                        {(isMidtrans || canSendDanaWa || canCancel) && (
-                          <div className="pt-1 flex flex-wrap items-center gap-2">
-                            {isMidtrans && isAwaitingPayment && (
-                              <>
-                                <button
-                                  type="button"
-                                  disabled={isBusy}
-                                  onClick={() => void handlePayWithMidtrans(order)}
-                                  className="inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 bg-[#5c2b35] hover:bg-[#492029] text-white text-[11px] font-semibold rounded-xl cursor-pointer disabled:opacity-50"
-                                >
-                                  <CreditCard className="w-3 h-3" />
-                                  <span>{isBusy ? 'Memproses...' : 'Bayar Sekarang'}</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={isBusy}
-                                  onClick={() => void handleSyncMidtransOrder(order)}
-                                  className="inline-flex items-center gap-1 min-h-[38px] px-2.5 text-[11px] font-semibold text-[#5b554f] hover:text-[#181514] cursor-pointer disabled:opacity-50"
-                                >
-                                  <RefreshCw className="w-3 h-3" />
-                                  <span>Cek Status</span>
-                                </button>
-                              </>
-                            )}
-                            {canSendDanaWa && (
-                              <a
-                                href={buildDanaWhatsAppUrl({
-                                  orderId: order.id,
-                                  customerName: order.customerName,
-                                  customerEmail: order.customerEmail,
-                                  phone: order.phone,
-                                  address: order.address,
-                                  courier: order.courier,
-                                  items: order.items,
-                                  subtotal: order.subtotal,
-                                  shipping: order.shipping,
-                                  total: order.total,
-                                })}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 bg-[#1f7a47] hover:bg-[#186038] text-white text-[11px] font-semibold rounded-xl"
-                              >
-                                <MessageCircle className="w-3 h-3" />
-                                <span>Chat WhatsApp Admin ({ADMIN_WHATSAPP_NUMBER})</span>
-                              </a>
-                            )}
-                            {canCancel && (
-                              <button
-                                type="button"
-                                disabled={isBusy}
-                                onClick={() => void handleCancelOrder(order.id)}
-                                className="min-h-[38px] px-2 text-[11px] font-semibold text-[#a33] hover:underline cursor-pointer disabled:opacity-50"
-                              >
-                                Batalkan
-                              </button>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </section>
-          )}
+              <label className="block space-y-1.5">
+                <span className="text-xs font-semibold text-[#4a4540]">Alamat Pengiriman</span>
+                <textarea
+                  rows={3}
+                  maxLength={LIMITS.MAX_ADDRESS_LENGTH}
+                  value={defaultAddress}
+                  onChange={(e) => setDefaultAddress(e.target.value)}
+                  placeholder="Jalan, nomor rumah, kecamatan, kota, kode pos"
+                  className="w-full px-3.5 py-2.5 text-base sm:text-sm bg-[#fafaf8] border border-[#e4e0d8] rounded-xl focus:outline-none focus:border-[#5c2b35]"
+                />
+              </label>
+
+              <button
+                type="submit"
+                disabled={savingProfile}
+                className="min-h-[46px] px-6 py-2.5 bg-[#181514] hover:bg-[#5c2b35] text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer disabled:opacity-50"
+              >
+                {savingProfile ? 'Menyimpan...' : 'Simpan Data Pengiriman'}
+              </button>
+            </form>
+          </section>
         </div>
       )}
-
-      <MidtransPaymentModal
-        open={Boolean(sandboxModalOrder)}
-        orderId={sandboxModalOrder?.orderId ?? ''}
-        midtransOrderId={sandboxModalOrder?.midtransOrderId ?? ''}
-        total={sandboxModalOrder?.total ?? 0}
-        customerName={sandboxModalOrder?.customerName ?? ''}
-        customerEmail={sandboxModalOrder?.email ?? ''}
-        notice={sandboxModalOrder?.notice}
-        onComplete={handleSandboxModalComplete}
-      />
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import { ShoppingBag } from 'lucide-react';
 
-export type NavPageId = 'home' | 'category' | 'about' | 'account' | 'admin';
+export type NavPageId = 'home' | 'category' | 'orders' | 'about' | 'account' | 'admin';
 
 interface NavbarProps {
   isAdmin: boolean;
@@ -9,6 +9,7 @@ interface NavbarProps {
   activeCategory: string;
   onNavigateHome: () => void;
   onSelectCategory: (category: 'Semua' | 'Pria' | 'Wanita') => void;
+  onNavigateOrders: () => void;
   onNavigateAbout: () => void;
   onNavigateAccount: () => void;
   onNavigateAdmin: () => void;
@@ -22,6 +23,7 @@ export function Navbar({
   activeCategory,
   onNavigateHome,
   onSelectCategory,
+  onNavigateOrders,
   onNavigateAbout,
   onNavigateAccount,
   onNavigateAdmin,
@@ -86,6 +88,13 @@ export function Navbar({
             className={navLinkClass(activePage === 'category' && activeCategory === 'Wanita')}
           >
             Wanita
+          </button>
+          <button
+            type="button"
+            onClick={onNavigateOrders}
+            className={navLinkClass(activePage === 'orders')}
+          >
+            Pesanan
           </button>
           <button
             type="button"

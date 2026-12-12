@@ -127,6 +127,11 @@ service cloud.firestore {
           'midtransSnapToken',
           'midtransRedirectUrl',
           'paidAt',
+          'cancelStatus',
+          'cancelReason',
+          'cancelRequestedAt',
+          'cancelAdminNote',
+          'cancelResolvedAt',
           'createdAt',
           'updatedAt'
         ])
@@ -151,6 +156,12 @@ service cloud.firestore {
         && isValidOptionalString(data, 'midtransSnapToken', 256)
         && isValidOptionalString(data, 'midtransRedirectUrl', 500)
         && isValidOptionalString(data, 'paidAt', 64)
+        && isValidOptionalString(data, 'cancelStatus', 20)
+        && (!('cancelStatus' in data) || data.cancelStatus in ['none', 'requested', 'approved', 'rejected'])
+        && isValidOptionalString(data, 'cancelReason', 400)
+        && isValidOptionalString(data, 'cancelRequestedAt', 64)
+        && isValidOptionalString(data, 'cancelAdminNote', 300)
+        && isValidOptionalString(data, 'cancelResolvedAt', 64)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -293,6 +304,11 @@ service cloud.firestore {
         && (!('paymentStatus' in incoming()) || incoming().paymentStatus in ['unpaid', 'pending'])
         && !('midtransTransactionId' in incoming())
         && !('paidAt' in incoming())
+        && !('cancelStatus' in incoming())
+        && !('cancelReason' in incoming())
+        && !('cancelRequestedAt' in incoming())
+        && !('cancelAdminNote' in incoming())
+        && !('cancelResolvedAt' in incoming())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isVerifiedUser()
@@ -303,7 +319,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          // Action: Admin updates fulfillment status or syncs Midtrans payment state
+          // Action: Admin updates fulfillment status, Midtrans payment state, or confirms/rejects cancellation
           (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
             'status',
             'paymentStatus',
@@ -311,6 +327,9 @@ service cloud.firestore {
             'midtransTransactionId',
             'midtransPaymentType',
             'paidAt',
+            'cancelStatus',
+            'cancelAdminNote',
+            'cancelResolvedAt',
             'updatedAt'
           ])) ||
           // Action: Customer attaches Midtrans Snap token for unpaid order
@@ -337,11 +356,24 @@ service cloud.firestore {
               'paidAt',
               'updatedAt'
             ])) ||
-          // Action: Customer cancels own pending order before processing
-          (existing().status in ['Menunggu pembayaran', 'Menunggu konfirmasi']
+          // Action: Customer requests order cancellation with mandatory reason (requires admin confirmation)
+          (existing().status in ['Menunggu pembayaran', 'Menunggu konfirmasi', 'Diproses']
             && existing().customerUid == request.auth.uid
-            && incoming().status == 'Dibatalkan'
-            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'paymentStatus', 'updatedAt']))
+            && (!('cancelStatus' in existing()) || existing().cancelStatus in ['none', 'rejected'])
+            && incoming().status == existing().status
+            && incoming().cancelStatus == 'requested'
+            && incoming().cancelReason is string
+            && incoming().cancelReason.size() >= 5
+            && incoming().cancelReason.size() <= 400
+            && incoming().cancelRequestedAt is string
+            && incoming().cancelRequestedAt.size() >= 10
+            && incoming().cancelRequestedAt.size() <= 64
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'cancelStatus',
+              'cancelReason',
+              'cancelRequestedAt',
+              'updatedAt'
+            ]))
         );
       allow delete: if isAdmin() && isValidId(orderId);
     }
