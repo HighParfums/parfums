@@ -3,13 +3,16 @@ import {
   formatRupiah,
   getProductAudience,
   getProductDiscountInfo,
+  getProductRatingSummary,
   type Product,
+  type ProductReview,
 } from '../types';
 import { FragranceArtwork } from './FragranceArtwork';
 
 interface ProductCardProps {
   product: Product;
   stock: number;
+  liveReviews?: ProductReview[];
   isFavorite?: boolean;
   onSelectProduct: (product: Product) => void;
   onToggleFavorite: (product: Product) => void;
@@ -18,12 +21,14 @@ interface ProductCardProps {
 export function ProductCard({
   product,
   stock,
+  liveReviews = [],
   isFavorite = false,
   onSelectProduct,
   onToggleFavorite,
 }: ProductCardProps) {
-  const ratingValue = Number(product.rating || 5).toFixed(1);
-  const reviewsCount = Number(product.reviews || 0).toLocaleString('id-ID');
+  const ratingSummary = getProductRatingSummary(product, liveReviews);
+  const ratingValue = ratingSummary.ratingFormatted;
+  const reviewsCount = ratingSummary.totalReviews.toLocaleString('id-ID');
   const soldCount = Number(product.sold || 0).toLocaleString('id-ID');
   const audience = getProductAudience(product);
   const discount = getProductDiscountInfo(product);

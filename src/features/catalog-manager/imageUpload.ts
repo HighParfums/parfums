@@ -196,3 +196,71 @@ export function removeProductPriceOverride(
   }
   return next;
 }
+
+const PRODUCT_RATINGS_STORAGE_KEY = 'high_parfums_product_ratings_v1';
+
+export interface ProductRatingOverride {
+  rating: number;
+  reviews: number;
+}
+
+export function readProductRatingOverrides(): Record<string, ProductRatingOverride> {
+  try {
+    const raw = window.localStorage.getItem(PRODUCT_RATINGS_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object') return {};
+    const out: Record<string, ProductRatingOverride> = {};
+    for (const [key, value] of Object.entries(parsed)) {
+      if (
+        value &&
+        typeof value === 'object' &&
+        typeof (value as ProductRatingOverride).rating === 'number' &&
+        typeof (value as ProductRatingOverride).reviews === 'number'
+      ) {
+        out[key] = {
+          rating: Math.max(0, Math.min(5, Math.round(Number((value as ProductRatingOverride).rating) * 10) / 10)),
+          reviews: Math.max(0, Math.floor(Number((value as ProductRatingOverride).reviews))),
+        };
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+export function saveProductRatingOverride(
+  productId: string,
+  override: ProductRatingOverride,
+): Record<string, ProductRatingOverride> {
+  const current = readProductRatingOverrides();
+  const next = {
+    ...current,
+    [productId]: {
+      rating: Math.max(0, Math.min(5, Math.round(Number(override.rating) * 10) / 10)),
+      reviews: Math.max(0, Math.floor(Number(override.reviews))),
+    },
+  };
+  try {
+    window.localStorage.setItem(PRODUCT_RATINGS_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage quota errors
+  }
+  return next;
+}
+
+export function removeProductRatingOverride(
+  productId: string,
+): Record<string, ProductRatingOverride> {
+  const current = readProductRatingOverrides();
+  const next = { ...current };
+  delete next[productId];
+  try {
+    window.localStorage.setItem(PRODUCT_RATINGS_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage quota errors
+  }
+  return next;
+}
+

@@ -343,3 +343,45 @@ export function getProductDiscountInfo(
     savingsAmount: 0,
   };
 }
+
+export interface ProductRatingSummary {
+  rating: number;
+  ratingFormatted: string;
+  totalReviews: number;
+  liveReviewsCount: number;
+}
+
+export function getProductRatingSummary(
+  product: Pick<Product, 'rating' | 'reviews'>,
+  liveReviews: Array<Pick<ProductReview, 'rating'>> = [],
+): ProductRatingSummary {
+  const baseRating = Math.max(0, Math.min(5, Number(product.rating ?? 5) || 0));
+  const baseCount = Math.max(0, Math.floor(Number(product.reviews ?? 0) || 0));
+  const liveCount = liveReviews.length;
+
+  if (liveCount === 0) {
+    return {
+      rating: baseRating,
+      ratingFormatted: baseRating.toFixed(1),
+      totalReviews: baseCount,
+      liveReviewsCount: 0,
+    };
+  }
+
+  const baseSum = baseRating * baseCount;
+  const liveSum = liveReviews.reduce(
+    (sum, r) => sum + Math.max(1, Math.min(5, Number(r.rating || 5))),
+    0,
+  );
+  const totalReviews = baseCount + liveCount;
+  const avg = totalReviews > 0 ? (baseSum + liveSum) / totalReviews : baseRating;
+  const rounded = Math.round(avg * 10) / 10;
+
+  return {
+    rating: rounded,
+    ratingFormatted: rounded.toFixed(1),
+    totalReviews,
+    liveReviewsCount: liveCount,
+  };
+}
+

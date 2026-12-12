@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Percent, Plus, Save, X } from 'lucide-react';
+import { Percent, Plus, Save, Star, X } from 'lucide-react';
 import { addDoc, collection, doc, serverTimestamp, updateDoc } from 'firebase/firestore';
 import { useAuth } from '../../context/AuthContext';
 import { db } from '../../firebase';
@@ -7,15 +7,18 @@ import {
   formatRupiah,
   getProductAudience,
   getProductDiscountInfo,
+  getProductRatingSummary,
   getProductStock,
   LIMITS,
   sanitizeText,
   type Product,
+  type ProductReview,
 } from '../../types';
 import {
   isValidProductImageSource,
   stripAudiencePrefix,
   type ProductPriceOverride,
+  type ProductRatingOverride,
 } from './imageUpload';
 import { ProductPhotoUploader } from './ProductPhotoUploader';
 
@@ -39,11 +42,13 @@ interface ProductFormModalProps {
   initialProduct?: Product | null;
   stockMap: Record<string, number>;
   photoMap: Record<string, string>;
+  liveReviews?: ProductReview[];
   onClose: () => void;
   onUpdateStock: (productId: string, stock: number) => void;
   onSavePhotoOverride: (productId: string, image: string) => void;
   onRemovePhotoOverride: (productId: string) => void;
   onSavePriceOverride: (productId: string, override: ProductPriceOverride) => void;
+  onSaveRatingOverride: (productId: string, override: ProductRatingOverride) => void;
   onSaveLocalProduct: (input: ProductSaveInput) => string;
   onShowToast: (message: string) => void;
 }
@@ -53,11 +58,13 @@ export function ProductFormModal({
   initialProduct,
   stockMap,
   photoMap,
+  liveReviews = [],
   onClose,
   onUpdateStock,
   onSavePhotoOverride,
   onRemovePhotoOverride,
   onSavePriceOverride,
+  onSaveRatingOverride,
   onSaveLocalProduct,
   onShowToast,
 }: ProductFormModalProps) {
@@ -69,6 +76,8 @@ export function ProductFormModal({
   const [discountPriceInput, setDiscountPriceInput] = useState('');
   const [stock, setStock] = useState('15');
   const [sold, setSold] = useState('0');
+  const [ratingInput, setRatingInput] = useState('5.0');
+  const [reviewsInput, setReviewsInput] = useState('0');
   const [tag, setTag] = useState('Collection');
   const [image, setImage] = useState('');
   const [desc, setDesc] = useState('');
@@ -90,6 +99,8 @@ export function ProductFormModal({
       }
       setStock(String(getProductStock(initialProduct, stockMap)));
       setSold(String(initialProduct.sold ?? 0));
+      setRatingInput(String(Number(initialProduct.rating ?? 5).toFixed(1)));
+      setReviewsInput(String(Math.max(0, Math.floor(Number(initialProduct.reviews ?? 0)))));
       setTag(initialProduct.tag || 'Collection');
       setImage(photoMap[initialProduct.id] ?? initialProduct.image ?? '');
       setDesc(initialProduct.desc || '');
@@ -101,6 +112,8 @@ export function ProductFormModal({
       setDiscountPriceInput('');
       setStock('15');
       setSold('0');
+      setRatingInput('5.0');
+      setReviewsInput('0');
       setTag('New');
       setImage('');
       setDesc('');
@@ -122,6 +135,13 @@ export function ProductFormModal({
         ? parsedOriginalPrice
         : 0,
   });
+
+  const parsedRatingDraft = Math.max(0, Math.min(5, Math.round((Number(ratingInput) || 0) * 10) / 10));
+  const parsedReviewsDraft = Math.max(0, Math.floor(Number(reviewsInput) || 0));
+  const previewRating = getProductRatingSummary(
+    { rating: parsedRatingDraft, reviews: parsedReviewsDraft },
+    isEditing ? liveReviews : [],
+  );
 
   const applyQuickDiscountPercent = (pct: number) => {
     const base = Number(originalPriceInput);
@@ -169,6 +189,13 @@ export function ProductFormModal({
 
     const cleanStock = Math.max(0, Math.min(1000000, Math.floor(Number(stock) || 0)));
     const cleanSold = Math.max(0, Math.floor(Number(sold) || 0));
+    const rawRating = Number(ratingInput);
+    if (!Number.isFinite(rawRating) || rawRating < 0 || rawRating > 5) {
+      onShowToast('Nilai bintang produk harus antara 0.0 hingga 5.0.');
+      return;
+    }
+    const cleanRating = Math.round(rawRating * 10) / 10;
+    const cleanReviews = Math.max(0, Math.min(100000000, Math.floor(Number(reviewsInput) || 0)));
     const cleanTag = sanitizeText(
       cleanStock === 0 ? 'Stok Habis' : tag === 'Stok Habis' ? 'Collection' : tag || 'Collection',
       LIMITS.MAX_TAG_LENGTH,
@@ -194,8 +221,8 @@ export function ProductFormModal({
         tag: cleanTag,
         image: cleanImage,
         desc: cleanDesc,
-        rating: Number(initialProduct?.rating ?? 5),
-        reviews: Math.max(0, Math.floor(Number(initialProduct?.reviews ?? 0))),
+        rating: cleanRating,
+        reviews: cleanReviews,
       };
 
       const isLocalOnlyId = initialProduct?.id.startsWith('local-');
@@ -205,8 +232,8 @@ export function ProductFormModal({
           category: cleanCategory,
           price: cleanPrice,
           sold: cleanSold,
-          rating: savePayload.rating,
-          reviews: savePayload.reviews,
+          rating: cleanRating,
+          reviews: cleanReviews,
           tag: cleanTag,
           image: cleanImage,
           desc: cleanDesc,
@@ -236,8 +263,12 @@ export function ProductFormModal({
           price: cleanPrice,
           originalPrice: cleanOriginalPrice,
         });
+        onSaveRatingOverride(initialProduct.id, {
+          rating: cleanRating,
+          reviews: cleanReviews,
+        });
         onUpdateStock(initialProduct.id, cleanStock);
-        onShowToast('Produk, harga & foto berhasil diperbarui.');
+        onShowToast('Produk, harga, bintang & ulasan berhasil diperbarui.');
         onClose();
         return;
       }
@@ -248,8 +279,8 @@ export function ProductFormModal({
           category: cleanCategory,
           price: cleanPrice,
           sold: cleanSold,
-          rating: 5,
-          reviews: 0,
+          rating: cleanRating,
+          reviews: cleanReviews,
           tag: cleanTag,
           image: cleanImage,
           desc: cleanDesc,
@@ -280,6 +311,10 @@ export function ProductFormModal({
             price: cleanPrice,
             originalPrice: cleanOriginalPrice,
           });
+          onSaveRatingOverride(createdId, {
+            rating: cleanRating,
+            reviews: cleanReviews,
+          });
           if (cleanImage) {
             onSavePhotoOverride(createdId, cleanImage);
           }
@@ -295,6 +330,10 @@ export function ProductFormModal({
         price: cleanPrice,
         originalPrice: cleanOriginalPrice,
       });
+      onSaveRatingOverride(savedId, {
+        rating: cleanRating,
+        reviews: cleanReviews,
+      });
       if (cleanImage) {
         onSavePhotoOverride(savedId, cleanImage);
       } else {
@@ -302,8 +341,8 @@ export function ProductFormModal({
       }
       onShowToast(
         isEditing
-          ? 'Perubahan produk & diskon disimpan.'
-          : 'Produk & foto baru ditambahkan.',
+          ? 'Perubahan produk, diskon & ulasan disimpan.'
+          : 'Produk baru ditambahkan.',
       );
       onClose();
     } catch (error) {
@@ -319,13 +358,17 @@ export function ProductFormModal({
         tag: cleanTag,
         image: cleanImage,
         desc: cleanDesc,
-        rating: Number(initialProduct?.rating ?? 5),
-        reviews: Math.max(0, Math.floor(Number(initialProduct?.reviews ?? 0))),
+        rating: Math.max(0, Math.min(5, Math.round((Number(ratingInput) || 5) * 10) / 10)),
+        reviews: Math.max(0, Math.floor(Number(reviewsInput) || 0)),
       });
       onUpdateStock(savedId, cleanStock);
       onSavePriceOverride(savedId, {
         price: cleanPrice,
         originalPrice: cleanOriginalPrice,
+      });
+      onSaveRatingOverride(savedId, {
+        rating: Math.max(0, Math.min(5, Math.round((Number(ratingInput) || 5) * 10) / 10)),
+        reviews: Math.max(0, Math.floor(Number(reviewsInput) || 0)),
       });
       if (cleanImage) {
         onSavePhotoOverride(savedId, cleanImage);
@@ -342,7 +385,7 @@ export function ProductFormModal({
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-[#181514]/60 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
-      aria-label={isEditing ? `Edit Produk ${initialProduct?.name}` : 'Tambah Produk & Foto Baru'}
+      aria-label={isEditing ? `Edit Produk ${initialProduct?.name}` : 'Tambah Produk Baru'}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -355,10 +398,10 @@ export function ProductFormModal({
         <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-[#e8e4dc] bg-white flex items-center justify-between gap-3 shrink-0">
           <div className="min-w-0">
             <p className="text-[11px] font-semibold tracking-[0.14em] uppercase text-[#8f6c43]">
-              Studio Katalog
+              Menu Produk Admin
             </p>
             <h2 className="font-serif text-xl sm:text-2xl font-semibold text-[#181514] truncate">
-              {isEditing ? 'Edit Produk & Foto' : 'Tambah Produk & Foto'}
+              {isEditing ? 'Edit Detail Produk' : 'Tambah Produk Baru'}
             </h2>
           </div>
 
@@ -552,6 +595,79 @@ export function ProductFormModal({
                 </label>
               </div>
 
+              <div className="sm:col-span-2 bg-white border border-[#e4e0d8] rounded-xl p-3.5 sm:p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#181514]">
+                    <Star className="w-3.5 h-3.5 fill-[#8f6c43] text-[#8f6c43]" />
+                    <span>Pengaturan Bintang & Ulasan Produk</span>
+                  </span>
+                  <div className="flex items-center gap-1">
+                    {[1, 2, 3, 4, 5].map((starVal) => (
+                      <button
+                        key={starVal}
+                        type="button"
+                        onClick={() => setRatingInput(starVal.toFixed(1))}
+                        className="w-7 h-7 flex items-center justify-center rounded-md hover:bg-[#f5f3ef] cursor-pointer"
+                        aria-label={`Set bintang dasar ${starVal}`}
+                      >
+                        <Star
+                          className={`w-3.5 h-3.5 ${
+                            starVal <= Math.round(parsedRatingDraft)
+                              ? 'fill-[#8f6c43] text-[#8f6c43]'
+                              : 'text-[#d4cfc6]'
+                          }`}
+                        />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <label className="block space-y-1.5">
+                    <span className="text-xs font-semibold text-[#3f3a36]">
+                      Bintang Dasar (0.0 – 5.0)
+                    </span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={5}
+                      step="0.1"
+                      inputMode="decimal"
+                      value={ratingInput}
+                      onChange={(e) => setRatingInput(e.target.value)}
+                      className="w-full min-h-[44px] px-3.5 py-2.5 text-base sm:text-sm bg-[#fafaf8] border border-[#ded9cf] rounded-xl focus:outline-none focus:border-[#5c2b35] tabular-nums"
+                    />
+                  </label>
+
+                  <label className="block space-y-1.5">
+                    <span className="text-xs font-semibold text-[#3f3a36]">
+                      Jumlah Ulasan Dasar
+                    </span>
+                    <input
+                      type="number"
+                      min={0}
+                      inputMode="numeric"
+                      value={reviewsInput}
+                      onChange={(e) => setReviewsInput(e.target.value)}
+                      className="w-full min-h-[44px] px-3.5 py-2.5 text-base sm:text-sm bg-[#fafaf8] border border-[#ded9cf] rounded-xl focus:outline-none focus:border-[#5c2b35] tabular-nums"
+                    />
+                  </label>
+                </div>
+
+                <div className="pt-2 border-t border-[#efece6] flex flex-wrap items-center justify-between gap-2 text-xs text-[#6b655f] tabular-nums">
+                  <span>
+                    Tampil di katalog:{' '}
+                    <strong className="text-[#181514]">★ {previewRating.ratingFormatted}</strong>{' '}
+                    ({previewRating.totalReviews.toLocaleString('id-ID')} ulasan)
+                  </span>
+                  {isEditing && previewRating.liveReviewsCount > 0 && (
+                    <span>
+                      Termasuk {previewRating.liveReviewsCount} ulasan pelanggan realtime
+                    </span>
+                  )}
+                </div>
+              </div>
+
               <label className="block space-y-1.5 sm:col-span-2">
                 <span className="text-xs font-semibold text-[#3f3a36]">Deskripsi Aroma</span>
                 <textarea
@@ -585,7 +701,7 @@ export function ProductFormModal({
                   ? 'Menyimpan...'
                   : isEditing
                     ? 'Simpan Perubahan'
-                    : 'Simpan Produk & Foto'}
+                    : 'Tambah Produk'}
               </span>
             </button>
           </div>

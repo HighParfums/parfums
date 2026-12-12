@@ -261,6 +261,11 @@ service cloud.firestore {
       }
     }
 
+    match /{path=**}/reviews/{reviewId} {
+      allow get: if isValidId(reviewId);
+      allow list: if true;
+    }
+
     match /orders/{orderId} {
       allow get: if isSignedIn() && isValidId(orderId) && (existing().customerUid == request.auth.uid || isAdmin());
       allow list: if isSignedIn() && (existing().customerUid == request.auth.uid || isAdmin());

@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUpRight,
-  Edit3,
   Heart,
   LayoutGrid,
-  Plus,
   Search,
+  SlidersHorizontal,
   User as UserIcon,
   X,
 } from 'lucide-react';
@@ -23,7 +22,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { AccountDrawer } from './components/AccountDrawer';
-import { AdminPanel } from './components/AdminPanel';
+import { AdminPanel, type AdminWorkspaceTab } from './components/AdminPanel';
 import { CartCheckoutDrawer, type CartEntry } from './components/CartCheckoutDrawer';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Navbar } from './components/Navbar';
@@ -32,20 +31,24 @@ import { ProductDetailModal } from './components/ProductDetailModal';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { HERO_IMAGE_PATH, STARTER_PRODUCTS } from './data/starterProducts';
 import {
-  CatalogManagerDrawer,
   ProductFormModal,
   readCustomProducts,
   readProductPhotoOverrides,
   readProductPriceOverrides,
+  readProductRatingOverrides,
   removeProductPhotoOverride,
   saveProductPhotoOverride,
   saveProductPriceOverride,
+  saveProductRatingOverride,
   writeCustomProducts,
   type ProductPriceOverride,
+  type ProductRatingOverride,
   type ProductSaveInput,
 } from './features/catalog-manager';
 import { db } from './firebase';
+import { useRealtimeReviews } from './hooks/useRealtimeReviews';
 import {
+  getProductRatingSummary,
   getProductStock,
   LIMITS,
   matchesCategoryFilter,
@@ -129,13 +132,16 @@ function Storefront() {
   const [priceOverrides, setPriceOverrides] = useState<Record<string, ProductPriceOverride>>(() =>
     readProductPriceOverrides(),
   );
+  const [ratingOverrides, setRatingOverrides] = useState<Record<string, ProductRatingOverride>>(() =>
+    readProductRatingOverrides(),
+  );
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<(typeof CATEGORY_FILTERS)[number]>('Semua');
   const [sortOption, setSortOption] = useState<SortOption>('default');
   const [cart, setCart] = useState<Record<string, number>>({});
   const [cartOpen, setCartOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
-  const [managerOpen, setManagerOpen] = useState(false);
+  const [adminTab, setAdminTab] = useState<AdminWorkspaceTab>('dashboard');
   const [productFormOpen, setProductFormOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
@@ -171,7 +177,6 @@ function Storefront() {
 
   useEffect(() => {
     if (!isAdmin) {
-      setManagerOpen(false);
       setProductFormOpen(false);
       setEditingProduct(null);
     }
@@ -275,30 +280,44 @@ function Storefront() {
     return isAdmin ? [] : STARTER_PRODUCTS;
   }, [firestoreProducts, productsLoaded, isAdmin]);
 
+  const firestoreProductIds = useMemo(
+    () => new Set(firestoreProducts.map((p) => p.id)),
+    [firestoreProducts],
+  );
+
   const catalogProducts: Product[] = useMemo(() => {
     const mergedMap = new Map<string, Product>();
     baseCatalogProducts.forEach((p) => {
       const priceOverride = priceOverrides[p.id];
+      const ratingOverride = ratingOverrides[p.id];
       mergedMap.set(p.id, {
         ...p,
         price: priceOverride?.price ?? p.price,
         originalPrice: priceOverride?.originalPrice ?? p.originalPrice,
+        rating: ratingOverride?.rating ?? p.rating,
+        reviews: ratingOverride?.reviews ?? p.reviews,
         image: photoOverrides[p.id] ?? p.image,
       });
     });
     customProducts.forEach((p) => {
       const existing = mergedMap.get(p.id);
       const priceOverride = priceOverrides[p.id];
+      const ratingOverride = ratingOverrides[p.id];
       mergedMap.set(p.id, {
         ...(existing ?? p),
         ...p,
         price: priceOverride?.price ?? p.price,
         originalPrice: priceOverride?.originalPrice ?? p.originalPrice,
+        rating: ratingOverride?.rating ?? p.rating,
+        reviews: ratingOverride?.reviews ?? p.reviews,
         image: photoOverrides[p.id] ?? p.image ?? existing?.image ?? '',
       });
     });
     return Array.from(mergedMap.values());
-  }, [baseCatalogProducts, customProducts, photoOverrides, priceOverrides]);
+  }, [baseCatalogProducts, customProducts, photoOverrides, priceOverrides, ratingOverrides]);
+
+  const catalogProductIds = useMemo(() => catalogProducts.map((p) => p.id), [catalogProducts]);
+  const { reviewsByProduct, allReviews } = useRealtimeReviews(catalogProductIds);
 
   const activeSelectedProduct = useMemo(() => {
     if (!selectedProduct) return null;
@@ -322,7 +341,11 @@ function Storefront() {
       return [...list].sort((a, b) => (b.sold || 0) - (a.sold || 0));
     }
     if (sortOption === 'rating') {
-      return [...list].sort((a, b) => (b.rating || 0) - (a.rating || 0));
+      return [...list].sort((a, b) => {
+        const rA = getProductRatingSummary(a, reviewsByProduct[a.id] ?? []);
+        const rB = getProductRatingSummary(b, reviewsByProduct[b.id] ?? []);
+        return rB.rating - rA.rating || rB.totalReviews - rA.totalReviews;
+      });
     }
     if (sortOption === 'price-low') {
       return [...list].sort((a, b) => a.price - b.price);
@@ -331,7 +354,7 @@ function Storefront() {
       return [...list].sort((a, b) => b.price - a.price);
     }
     return list;
-  }, [catalogProducts, searchQuery, categoryFilter, sortOption, favoriteIds]);
+  }, [catalogProducts, searchQuery, categoryFilter, sortOption, favoriteIds, reviewsByProduct]);
 
   const cartEntries: CartEntry[] = useMemo(() => {
     return catalogProducts
@@ -370,6 +393,20 @@ function Storefront() {
     },
     [],
   );
+
+  const handleSaveRatingOverride = useCallback(
+    (productId: string, override: ProductRatingOverride) => {
+      const next = saveProductRatingOverride(productId, override);
+      setRatingOverrides(next);
+    },
+    [],
+  );
+
+  const handleOpenUnifiedAdminMenu = useCallback((targetTab: AdminWorkspaceTab = 'catalog') => {
+    setAdminTab(targetTab);
+    const el = document.getElementById('admin');
+    el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, []);
 
   const handleSaveLocalProduct = useCallback((input: ProductSaveInput): string => {
     const id =
@@ -733,24 +770,14 @@ function Storefront() {
             </div>
 
             {isAdmin && (
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleOpenAddProduct}
-                  className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 bg-[#181514] hover:bg-[#5c2b35] text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Tambah Produk & Foto</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setManagerOpen(true)}
-                  className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 bg-white border border-[#ded9cf] hover:bg-[#f3f1ed] text-[#181514] text-xs font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap"
-                >
-                  <Edit3 className="w-3.5 h-3.5 text-[#5c2b35]" />
-                  <span>Edit Produk ({catalogProducts.length})</span>
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => handleOpenUnifiedAdminMenu('catalog')}
+                className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2.5 bg-[#181514] hover:bg-[#5c2b35] text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap self-start md:self-auto"
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5 text-[#c9ab81]" />
+                <span>Kelola Produk & Penjualan</span>
+              </button>
             )}
           </div>
 
@@ -834,6 +861,7 @@ function Storefront() {
                   key={product.id}
                   product={product}
                   stock={getProductStock(product, stockOverrides)}
+                  liveReviews={reviewsByProduct[product.id] ?? []}
                   isFavorite={favoriteIds.has(product.id)}
                   onSelectProduct={setSelectedProduct}
                   onToggleFavorite={(item) => void handleToggleFavorite(item)}
@@ -844,11 +872,17 @@ function Storefront() {
         </section>
 
         <AdminPanel
-          products={firestoreProducts}
+          products={catalogProducts}
+          firestoreProductIds={firestoreProductIds}
           stockMap={stockOverrides}
           photoMap={photoOverrides}
-          priceMap={priceOverrides}
+          reviewsByProduct={reviewsByProduct}
+          allReviews={allReviews}
+          activeTab={adminTab}
+          onChangeTab={setAdminTab}
           onUpdateStock={handleUpdateStockOverride}
+          onDeleteLocalProduct={handleDeleteLocalProduct}
+          onRemovePhotoOverride={handleRemovePhotoOverride}
           onOpenAddProduct={handleOpenAddProduct}
           onOpenEditProduct={handleOpenEditProduct}
           onShowToast={showToast}
@@ -901,11 +935,11 @@ function Storefront() {
         {isAdmin && (
           <button
             type="button"
-            onClick={handleOpenAddProduct}
+            onClick={() => handleOpenUnifiedAdminMenu('dashboard')}
             className="h-full flex flex-col items-center justify-center gap-0.5 text-[#5c2b35] cursor-pointer"
           >
-            <Plus className="w-[18px] h-[18px]" />
-            <span className="text-[10px] font-semibold">Tambah</span>
+            <SlidersHorizontal className="w-[18px] h-[18px]" />
+            <span className="text-[10px] font-semibold">Admin</span>
           </button>
         )}
 
@@ -949,40 +983,21 @@ function Storefront() {
       />
 
       {isAdmin && (
-        <>
-          <CatalogManagerDrawer
-            open={managerOpen}
-            products={catalogProducts}
-            stockMap={stockOverrides}
-            photoMap={photoOverrides}
-            onClose={() => setManagerOpen(false)}
-            onAddNew={() => {
-              setManagerOpen(false);
-              handleOpenAddProduct();
-            }}
-            onEditProduct={(product) => {
-              setManagerOpen(false);
-              handleOpenEditProduct(product);
-            }}
-            onDeleteLocalProduct={handleDeleteLocalProduct}
-            onRemovePhotoOverride={handleRemovePhotoOverride}
-            onShowToast={showToast}
-          />
-
-          <ProductFormModal
-            open={productFormOpen}
-            initialProduct={editingProduct}
-            stockMap={stockOverrides}
-            photoMap={photoOverrides}
-            onClose={() => setProductFormOpen(false)}
-            onUpdateStock={handleUpdateStockOverride}
-            onSavePhotoOverride={handleSavePhotoOverride}
-            onRemovePhotoOverride={handleRemovePhotoOverride}
-            onSavePriceOverride={handleSavePriceOverride}
-            onSaveLocalProduct={handleSaveLocalProduct}
-            onShowToast={showToast}
-          />
-        </>
+        <ProductFormModal
+          open={productFormOpen}
+          initialProduct={editingProduct}
+          stockMap={stockOverrides}
+          photoMap={photoOverrides}
+          liveReviews={editingProduct ? reviewsByProduct[editingProduct.id] ?? [] : []}
+          onClose={() => setProductFormOpen(false)}
+          onUpdateStock={handleUpdateStockOverride}
+          onSavePhotoOverride={handleSavePhotoOverride}
+          onRemovePhotoOverride={handleRemovePhotoOverride}
+          onSavePriceOverride={handleSavePriceOverride}
+          onSaveRatingOverride={handleSaveRatingOverride}
+          onSaveLocalProduct={handleSaveLocalProduct}
+          onShowToast={showToast}
+        />
       )}
 
       {toastMessage && (

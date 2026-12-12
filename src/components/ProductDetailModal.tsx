@@ -27,6 +27,7 @@ import {
   formatRupiah,
   getProductAudience,
   getProductDiscountInfo,
+  getProductRatingSummary,
   LIMITS,
   sanitizeText,
   type Product,
@@ -154,6 +155,7 @@ export function ProductDetailModal({
     readLocalReviewPhotos(),
   );
   const [lightboxPhoto, setLightboxPhoto] = useState<string | null>(null);
+  const [confirmDeleteReviewId, setConfirmDeleteReviewId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -200,20 +202,10 @@ export function ProductDetailModal({
 
   const combinedStats = useMemo(() => {
     if (!product) return { rating: '5.0', totalReviews: 0 };
-    if (reviews.length === 0) {
-      return {
-        rating: Number(product.rating || 5).toFixed(1),
-        totalReviews: Number(product.reviews || 0),
-      };
-    }
-    const baseCount = Number(product.reviews || 0);
-    const baseSum = Number(product.rating || 5) * baseCount;
-    const liveSum = reviews.reduce((sum, r) => sum + Number(r.rating || 5), 0);
-    const totalReviews = baseCount + reviews.length;
-    const avg = totalReviews > 0 ? (baseSum + liveSum) / totalReviews : 5;
+    const summary = getProductRatingSummary(product, reviews);
     return {
-      rating: avg.toFixed(1),
-      totalReviews,
+      rating: summary.ratingFormatted,
+      totalReviews: summary.totalReviews,
     };
   }, [product, reviews]);
 
@@ -351,7 +343,8 @@ export function ProductDetailModal({
         delete copy[reviewId];
         return copy;
       });
-      onShowToast('Ulasan dihapus.');
+      setConfirmDeleteReviewId(null);
+      onShowToast('Ulasan pelanggan berhasil dihapus.');
     } catch (error) {
       console.error('Gagal menghapus ulasan:', error);
       onShowToast('Gagal menghapus ulasan.');
@@ -717,16 +710,35 @@ export function ProductDetailModal({
                             {rev.rating}
                           </span>
                         </div>
-                        {canDelete && (
-                          <button
-                            type="button"
-                            onClick={() => void handleDeleteReview(rev.id)}
-                            className="p-1 text-[#a33] hover:bg-[#f8e9e7] rounded cursor-pointer"
-                            aria-label="Hapus ulasan"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
+                        {canDelete &&
+                          (confirmDeleteReviewId === rev.id ? (
+                            <div className="inline-flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => void handleDeleteReview(rev.id)}
+                                className="min-h-[32px] px-2.5 py-1 text-[11px] font-semibold text-white bg-[#a33] rounded-lg cursor-pointer"
+                              >
+                                Hapus Ulasan
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteReviewId(null)}
+                                className="min-h-[32px] px-2 py-1 text-[11px] font-medium text-[#5b554f] bg-[#f3f1ed] rounded-lg cursor-pointer"
+                              >
+                                Batal
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteReviewId(rev.id)}
+                              className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-[#9f2f2f] hover:bg-[#fbefee] rounded-lg cursor-pointer"
+                              aria-label="Hapus ulasan"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span className="hidden sm:inline">Hapus</span>
+                            </button>
+                          ))}
                       </div>
                       <p className="text-xs text-[#5e5552] leading-relaxed">{rev.comment}</p>
                       {reviewPhoto && (
