@@ -101,7 +101,15 @@ export function CartCheckoutDrawer({
   onViewOrders,
   onShowToast,
 }: CartCheckoutDrawerProps) {
-  const { user, profile, loginWithGoogle, updateShippingProfile } = useAuth();
+  const {
+    user,
+    profile,
+    authLoading,
+    authError,
+    loginWithGoogle,
+    updateShippingProfile,
+    clearAuthError,
+  } = useAuth();
   const [customerName, setCustomerName] = useState('');
   const [phone, setPhone] = useState('');
   const [address, setAddress] = useState('');
@@ -939,12 +947,30 @@ export function CartCheckoutDrawer({
                   <p className="text-xs text-[#645a56] leading-relaxed">
                     Data nama, email, dan riwayat pesanan Anda akan terhubung otomatis dengan akun Google melalui Firebase Authentication.
                   </p>
+                  {authError && (
+                    <div
+                      role="alert"
+                      className="bg-[#fdeceb] border border-[#f2c6c2] rounded-xl p-3 flex items-start gap-2 text-xs text-[#8d2f2f]"
+                    >
+                      <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                      <span className="flex-1 leading-relaxed">{authError}</span>
+                      <button
+                        type="button"
+                        onClick={clearAuthError}
+                        aria-label="Tutup pesan error login"
+                        className="text-[#8d2f2f] hover:opacity-75 cursor-pointer shrink-0"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
                   <button
                     type="button"
+                    disabled={authLoading}
                     onClick={() => void loginWithGoogle()}
-                    className="w-full min-h-[44px] py-2.5 bg-[#5c2b35] hover:bg-[#492029] text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer"
+                    className="w-full min-h-[44px] py-2.5 bg-[#5c2b35] hover:bg-[#492029] text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer disabled:opacity-50"
                   >
-                    Masuk dengan Google
+                    {authLoading ? 'Menghubungkan...' : 'Masuk dengan Google'}
                   </button>
                 </div>
               ) : (

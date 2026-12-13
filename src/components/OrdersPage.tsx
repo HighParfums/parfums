@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
   ArrowUpRight,
   CheckCircle2,
@@ -11,6 +12,7 @@ import {
   RefreshCw,
   ShoppingBag,
   Truck,
+  X,
   XCircle,
 } from 'lucide-react';
 import {
@@ -143,7 +145,8 @@ export function OrdersPage({
   onShowToast,
   embedded = false,
 }: OrdersPageProps) {
-  const { user, authReady, authLoading, loginWithGoogle } = useAuth();
+  const { user, authReady, authLoading, authError, loginWithGoogle, clearAuthError } =
+    useAuth();
 
   const [orders, setOrders] = useState<Order[]>([]);
   const [loadingOrders, setLoadingOrders] = useState(false);
@@ -460,6 +463,24 @@ export function OrdersPage({
               Masuk untuk melihat riwayat transaksi, menyelesaikan pembayaran Midtrans atau DANA, dan melacak pengiriman.
             </p>
           </div>
+
+          {authError && (
+            <div
+              role="alert"
+              className="bg-[#fdeceb] border border-[#f2c6c2] rounded-xl p-3.5 flex items-start gap-2.5 text-xs text-[#8d2f2f]"
+            >
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span className="flex-1 leading-relaxed">{authError}</span>
+              <button
+                type="button"
+                onClick={clearAuthError}
+                aria-label="Tutup pesan error login"
+                className="text-[#8d2f2f] hover:opacity-75 cursor-pointer shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
 
           <button
             type="button"

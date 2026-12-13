@@ -294,7 +294,7 @@ function writeStoredStockOverrides(map: Record<string, number>) {
 }
 
 function Storefront() {
-  const { user, authReady, isAdmin, authError, loginWithGoogle, clearAuthError } =
+  const { user, authReady, isAdmin, authLoading, authError, loginWithGoogle } =
     useAuth();
 
   const [firestoreProducts, setFirestoreProducts] = useState<Product[]>([]);
@@ -390,12 +390,16 @@ function Storefront() {
     }, 3000);
   }, []);
 
+  const lastAuthErrorRef = useRef<string | null>(null);
+
   useEffect(() => {
-    if (authError) {
+    if (authError && authError !== lastAuthErrorRef.current) {
+      lastAuthErrorRef.current = authError;
       showToast(authError);
-      clearAuthError();
+    } else if (!authError) {
+      lastAuthErrorRef.current = null;
     }
-  }, [authError, clearAuthError, showToast]);
+  }, [authError, showToast]);
 
   useEffect(() => {
     if (!isAdmin) {
@@ -1294,10 +1298,11 @@ function Storefront() {
                 {!user && (
                   <button
                     type="button"
+                    disabled={authLoading}
                     onClick={() => void loginWithGoogle()}
-                    className="min-h-[42px] px-4 py-2 bg-[#181514] hover:bg-[#5c2b35] text-white text-xs font-semibold rounded-xl cursor-pointer"
+                    className="min-h-[42px] px-4 py-2 bg-[#181514] hover:bg-[#5c2b35] text-white text-xs font-semibold rounded-xl cursor-pointer disabled:opacity-50"
                   >
-                    Masuk Google
+                    {authLoading ? 'Menghubungkan...' : 'Masuk Google'}
                   </button>
                 )}
               </div>

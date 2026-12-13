@@ -140,6 +140,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const authInFlightRef = useRef(false);
+
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
       setUser(firebaseUser);
@@ -151,6 +153,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return;
       }
 
+      setAuthError(null);
       void syncUserProfileFromAuth(firebaseUser).catch((err) => {
         console.error(err);
         setAuthError('Gagal menyinkronkan profil akun ke database.');
@@ -161,6 +164,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [syncUserProfileFromAuth]);
 
   const loginWithGoogle = useCallback(async () => {
+    if (authInFlightRef.current) return;
+    authInFlightRef.current = true;
     setAuthError(null);
     setAuthLoading(true);
     try {
@@ -172,19 +177,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           : '';
 
       if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
-        setAuthError('Login dibatalkan karena jendela Google ditutup.');
+        setAuthError('Login dibatalkan karena jendela Google ditutup sebelum selesai.');
       } else if (code === 'auth/popup-blocked') {
-        setAuthError('Popup login diblokir browser. Izinkan popup untuk situs ini lalu coba lagi.');
+        setAuthError(
+          'Popup login diblokir browser. Izinkan jendela popup untuk situs ini lalu klik tombol masuk lagi.',
+        );
       } else if (code === 'auth/unauthorized-domain') {
         const currentHost = typeof window !== 'undefined' ? window.location.hostname : '';
         setAuthError(
           `Domain "${currentHost}" belum terdaftar di Authorized Domains Firebase Console (project: ${firebaseConfig.projectId}). Tambahkan "${currentHost}" di Authentication → Settings → Authorized domains.`,
+        );
+      } else if (code === 'auth/network-request-failed') {
+        setAuthError('Koneksi internet bermasalah saat menghubungi Google. Periksa jaringan lalu coba lagi.');
+      } else if (code === 'auth/web-storage-unsupported') {
+        setAuthError(
+          'Browser memblokir cookie/penyimpanan sesi pihak ketiga. Aktifkan cookie untuk situs ini atau buka lewat browser utama.',
+        );
+      } else if (code === 'auth/operation-not-allowed') {
+        setAuthError(
+          'Login Google belum diaktifkan di Firebase Console (Authentication → Sign-in method → Google).',
         );
       } else {
         const message = error instanceof Error ? error.message : 'Login gagal.';
         setAuthError(message);
       }
     } finally {
+      authInFlightRef.current = false;
       setAuthLoading(false);
     }
   }, []);

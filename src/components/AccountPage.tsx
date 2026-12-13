@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
   Check,
   CheckCircle2,
@@ -10,6 +11,7 @@ import {
   ShieldCheck,
   Truck,
   User as UserIcon,
+  X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { formatFullDeliveryAddress, LIMITS } from '../types';
@@ -32,9 +34,11 @@ export function AccountPage({
     profile,
     isAdmin,
     authLoading,
+    authError,
     loginWithGoogle,
     logout,
     updateShippingProfile,
+    clearAuthError,
   } = useAuth();
 
   const [displayName, setDisplayName] = useState('');
@@ -186,6 +190,24 @@ export function AccountPage({
               Masuk dengan Google untuk melengkapi data diri pengantaran produk, mempercepat checkout, dan memantau riwayat pesanan Anda.
             </p>
           </div>
+
+          {authError && (
+            <div
+              role="alert"
+              className="bg-[#fdeceb] border border-[#f2c6c2] rounded-xl p-3.5 flex items-start gap-2.5 text-xs text-[#8d2f2f]"
+            >
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span className="flex-1 leading-relaxed">{authError}</span>
+              <button
+                type="button"
+                onClick={clearAuthError}
+                aria-label="Tutup pesan error login"
+                className="text-[#8d2f2f] hover:opacity-75 cursor-pointer shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
 
           <button
             type="button"
