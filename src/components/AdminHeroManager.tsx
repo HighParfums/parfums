@@ -62,7 +62,7 @@ const PRESET_GALLERY: Array<{ label: string; image: string; title: string; subti
   {
     label: 'Signature House (Studio)',
     image: './src/assets/images/hero_high_parfums_1796501321155.jpg',
-    title: 'High Parfums Signature',
+    title: 'Descant Parfums Signature',
     subtitle: 'Kurasi Eau de Parfum dan Extrait pilihan dengan pengemasan berlapis aman.',
   },
 ];

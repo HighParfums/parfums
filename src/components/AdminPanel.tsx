@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle,
   ArrowRight,
-  BarChart3,
   CheckCircle2,
   Clock3,
   Edit3,
@@ -12,7 +10,6 @@ import {
   PackageCheck,
   Plus,
   RefreshCw,
-  RotateCcw,
   Search,
   Sparkles,
   Star,
@@ -23,28 +20,25 @@ import {
 } from 'lucide-react';
 import {
   collection,
-  collectionGroup,
   deleteDoc,
   doc,
-  getDocs,
   limit,
   onSnapshot,
   query,
   serverTimestamp,
   updateDoc,
   writeBatch,
-  type DocumentReference,
 } from 'firebase/firestore';
 import { useAuth } from '../context/AuthContext';
-import { STARTER_HERO_SLIDES, STARTER_PRODUCTS } from '../data/starterProducts';
+import { STARTER_PRODUCTS } from '../data/starterProducts';
 import { db } from '../firebase';
 import {
-  DANA_PAYMENT_METHOD,
   formatPaymentStatusLabel,
   formatRupiah,
   formatUnpaidCountdown,
   getProductAudience,
   getProductDiscountInfo,
+  getProductOriginalPriceRange,
   getProductPriceRange,
   getProductRatingSummary,
   getProductSizePrices,
@@ -64,20 +58,16 @@ import {
 } from '../types';
 import { verifyMidtransStatus } from '../utils/midtrans';
 import { AdminHeroManager } from './AdminHeroManager';
-import {
-  AdminSalesDashboard,
-  type AdminOrderQuickFilter,
-} from './AdminSalesDashboard';
 import { FragranceArtwork } from './FragranceArtwork';
 
-export type AdminWorkspaceTab = 'catalog' | 'beranda' | 'dashboard' | 'reviews' | 'orders';
+export type AdminWorkspaceTab = 'orders' | 'catalog' | 'beranda' | 'reviews';
 
-type PaymentFilter = 'all' | 'midtrans' | 'dana';
-
-export interface AdminResetLocalOptions {
-  resetCatalogAndHero: boolean;
-  resetRatings: boolean;
-}
+type AdminOrderQuickFilter =
+  | 'all'
+  | 'awaiting_action'
+  | 'Diproses'
+  | 'Dikirim'
+  | 'Selesai';
 
 interface AdminPanelProps {
   products: Product[];
@@ -96,7 +86,6 @@ interface AdminPanelProps {
   onRemovePhotoOverride: (productId: string) => void;
   onOpenAddProduct: () => void;
   onOpenEditProduct: (product: Product) => void;
-  onResetLocalStoreData?: (options: AdminResetLocalOptions) => void;
   onBackToStore?: () => void;
   onShowToast: (message: string) => void;
 }
@@ -182,7 +171,6 @@ export function AdminPanel({
   onRemovePhotoOverride,
   onOpenAddProduct,
   onOpenEditProduct,
-  onResetLocalStoreData,
   onBackToStore,
   onShowToast,
 }: AdminPanelProps) {
@@ -200,14 +188,6 @@ export function AdminPanel({
   const [ordersLoaded, setOrdersLoaded] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [orderFilter, setOrderFilter] = useState<AdminOrderQuickFilter>('all');
-  const [orderSearch, setOrderSearch] = useState('');
-  const [paymentFilter, setPaymentFilter] = useState<PaymentFilter>('all');
-
-  const [resetOrdersChecked, setResetOrdersChecked] = useState(true);
-  const [resetReviewsChecked, setResetReviewsChecked] = useState(false);
-  const [resetCatalogChecked, setResetCatalogChecked] = useState(false);
-  const [confirmingReset, setConfirmingReset] = useState(false);
-  const [resettingData, setResettingData] = useState(false);
   const deletingExpiredIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
@@ -317,6 +297,14 @@ export function AdminPanel({
     );
   }, [products, catalogSearch]);
 
+  const productById = useMemo(() => {
+    const map: Record<string, Product> = {};
+    products.forEach((p) => {
+      map[p.id] = p;
+    });
+    return map;
+  }, [products]);
+
   const productNameMap = useMemo(() => {
     const map: Record<string, string> = {};
     products.forEach((p) => {
@@ -343,37 +331,18 @@ export function AdminPanel({
   }, [visibleAdminOrders]);
 
   const filteredAdminOrders = useMemo(() => {
-    const q = orderSearch.trim().toLowerCase();
     return visibleAdminOrders.filter((order) => {
       if (orderFilter === 'awaiting_action') {
-        if (order.status !== 'Menunggu pembayaran' && order.status !== 'Menunggu konfirmasi') {
-          return false;
-        }
-      } else if (orderFilter !== 'all') {
-        if (order.status !== orderFilter) return false;
+        return order.status === 'Menunggu pembayaran' || order.status === 'Menunggu konfirmasi';
       }
-
-      if (paymentFilter === 'midtrans' && order.payment !== MIDTRANS_PAYMENT_METHOD) {
-        return false;
+      if (orderFilter !== 'all') {
+        return order.status === orderFilter;
       }
-      if (paymentFilter === 'dana' && order.payment !== DANA_PAYMENT_METHOD) {
-        return false;
-      }
-
-      if (!q) return true;
-      const itemsText = (order.items ?? []).map((i) => i.name).join(' ');
-      return `${order.id} ${order.customerName} ${order.customerEmail} ${order.phone} ${order.address} ${itemsText}`
-        .toLowerCase()
-        .includes(q);
+      return true;
     });
-  }, [visibleAdminOrders, orderFilter, orderSearch, paymentFilter]);
+  }, [visibleAdminOrders, orderFilter]);
 
   if (!isAdmin) return null;
-
-  const handleOpenOrdersWithFilter = (filter: AdminOrderQuickFilter) => {
-    setOrderFilter(filter);
-    onChangeTab('orders');
-  };
 
   const handleDeleteProduct = async (product: Product) => {
     const isLocalOnly = product.id.startsWith('local-') || !firestoreProductIds.has(product.id);
@@ -435,6 +404,9 @@ export function AdminPanel({
                 stock: Math.max(0, Math.floor(item.stock ?? 15)),
                 originalPrice: Number(item.originalPrice ?? 0),
                 ...(item.sizePrices ? { sizePrices: item.sizePrices } : {}),
+                ...(item.originalSizePrices
+                  ? { originalSizePrices: item.originalSizePrices }
+                  : {}),
               }
             : baseDoc,
         );
@@ -560,168 +532,6 @@ export function AdminPanel({
     }
   };
 
-  const deleteRefsInChunks = async (refs: DocumentReference[]) => {
-    const chunkSize = 350;
-    for (let i = 0; i < refs.length; i += chunkSize) {
-      const batch = writeBatch(db);
-      refs.slice(i, i + chunkSize).forEach((ref) => batch.delete(ref));
-      await batch.commit();
-    }
-  };
-
-  const handleExecuteDataReset = async () => {
-    if (
-      resettingData ||
-      (!resetOrdersChecked && !resetReviewsChecked && !resetCatalogChecked)
-    ) {
-      return;
-    }
-
-    setResettingData(true);
-    try {
-      const resetParts: string[] = [];
-
-      if (resetOrdersChecked) {
-        for (let pass = 0; pass < 5; pass += 1) {
-          const ordersSnap = await getDocs(query(collection(db, 'orders'), limit(350)));
-          if (ordersSnap.empty) break;
-          await deleteRefsInChunks(ordersSnap.docs.map((d) => d.ref));
-          if (ordersSnap.size < 350) break;
-        }
-        setOrderFilter('all');
-        setOrderSearch('');
-        setPaymentFilter('all');
-        resetParts.push('pesanan & penjualan');
-      }
-
-      if (resetReviewsChecked) {
-        try {
-          for (let pass = 0; pass < 5; pass += 1) {
-            const revSnap = await getDocs(query(collectionGroup(db, 'reviews'), limit(350)));
-            if (revSnap.empty) break;
-            await deleteRefsInChunks(revSnap.docs.map((d) => d.ref));
-            if (revSnap.size < 350) break;
-          }
-        } catch {
-          const fallbackRefs = allReviews.map((rev) =>
-            doc(db, 'products', rev.productId, 'reviews', rev.id),
-          );
-          if (fallbackRefs.length > 0) {
-            await deleteRefsInChunks(fallbackRefs);
-          }
-        }
-        resetParts.push('ulasan pelanggan');
-      }
-
-      if (resetCatalogChecked) {
-        const productsSnap = await getDocs(query(collection(db, 'products'), limit(200)));
-        const existingProductDocIds = new Set(productsSnap.docs.map((d) => d.id));
-        const starterProductIds = new Set(STARTER_PRODUCTS.map((p) => p.id));
-
-        const prodBatch = writeBatch(db);
-        productsSnap.docs.forEach((d) => {
-          if (!starterProductIds.has(d.id)) {
-            prodBatch.delete(d.ref);
-          }
-        });
-
-        STARTER_PRODUCTS.forEach((item) => {
-          const ref = doc(db, 'products', item.id);
-          const payload = {
-            name: sanitizeText(item.name, LIMITS.MAX_NAME_LENGTH),
-            category: sanitizeText(item.category, LIMITS.MAX_CATEGORY_LENGTH),
-            price: Number(item.price),
-            originalPrice: Number(item.originalPrice ?? 0),
-            ...(item.sizePrices ? { sizePrices: item.sizePrices } : {}),
-            sold: resetOrdersChecked ? 0 : Math.floor(item.sold),
-            rating: resetReviewsChecked ? 5 : Number(item.rating),
-            reviews: resetReviewsChecked ? 0 : Math.floor(item.reviews),
-            desc: sanitizeText(item.desc, LIMITS.MAX_DESC_LENGTH),
-            image: sanitizeText(item.image, LIMITS.MAX_IMAGE_LENGTH),
-            tag: sanitizeText(item.tag, LIMITS.MAX_TAG_LENGTH),
-            stock: Math.max(0, Math.floor(item.stock ?? 15)),
-            updatedAt: serverTimestamp(),
-          };
-          if (existingProductDocIds.has(item.id)) {
-            prodBatch.update(ref, payload);
-          } else {
-            prodBatch.set(ref, {
-              ...payload,
-              createdAt: serverTimestamp(),
-            });
-          }
-        });
-        await prodBatch.commit();
-
-        const heroSnap = await getDocs(query(collection(db, 'heroSlides'), limit(50)));
-        const existingHeroIds = new Set(heroSnap.docs.map((d) => d.id));
-        const starterHeroIds = new Set(STARTER_HERO_SLIDES.map((s) => s.id));
-
-        const heroBatch = writeBatch(db);
-        heroSnap.docs.forEach((d) => {
-          if (!starterHeroIds.has(d.id)) {
-            heroBatch.delete(d.ref);
-          }
-        });
-
-        STARTER_HERO_SLIDES.forEach((slide) => {
-          const ref = doc(db, 'heroSlides', slide.id);
-          const payload = {
-            title: sanitizeText(slide.title, LIMITS.MAX_HERO_TITLE_LENGTH),
-            subtitle: sanitizeText(slide.subtitle, LIMITS.MAX_HERO_SUBTITLE_LENGTH),
-            image: sanitizeText(slide.image, LIMITS.MAX_IMAGE_LENGTH),
-            order: Math.max(0, Math.floor(slide.order)),
-            active: Boolean(slide.active),
-            updatedAt: serverTimestamp(),
-          };
-          if (existingHeroIds.has(slide.id)) {
-            heroBatch.update(ref, payload);
-          } else {
-            heroBatch.set(ref, {
-              ...payload,
-              createdAt: serverTimestamp(),
-            });
-          }
-        });
-        await heroBatch.commit();
-
-        resetParts.push('katalog, stok & banner beranda');
-      } else if ((resetOrdersChecked || resetReviewsChecked) && firestoreProductIds.size > 0) {
-        const ids = Array.from(firestoreProductIds);
-        for (let i = 0; i < ids.length; i += 350) {
-          const batch = writeBatch(db);
-          ids.slice(i, i + 350).forEach((pid) => {
-            const patch: Record<string, unknown> = {
-              updatedAt: serverTimestamp(),
-            };
-            if (resetOrdersChecked) {
-              patch.sold = 0;
-            }
-            if (resetReviewsChecked) {
-              patch.rating = 5;
-              patch.reviews = 0;
-            }
-            batch.update(doc(db, 'products', pid), patch);
-          });
-          await batch.commit();
-        }
-      }
-
-      onResetLocalStoreData?.({
-        resetCatalogAndHero: resetCatalogChecked,
-        resetRatings: resetReviewsChecked || resetCatalogChecked,
-      });
-
-      setConfirmingReset(false);
-      onShowToast(`Reset data selesai: ${resetParts.join(', ')}.`);
-    } catch (error) {
-      console.error('Gagal mereset data admin:', error);
-      onShowToast('Gagal mereset data. Periksa koneksi dan hak akses admin lalu coba lagi.');
-    } finally {
-      setResettingData(false);
-    }
-  };
-
   const orderFilterTabs: Array<{
     id: AdminOrderQuickFilter;
     label: string;
@@ -763,19 +573,6 @@ export function AdminPanel({
         </div>
 
         <div className="flex items-center gap-1 p-1 bg-[#f3f1ed] rounded-xl overflow-x-auto no-scrollbar max-w-full w-fit">
-          <button
-            type="button"
-            onClick={() => onChangeTab('dashboard')}
-            className={`min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-              activeTab === 'dashboard'
-                ? 'bg-white text-[#181514] shadow-xs'
-                : 'text-[#5b554f] hover:text-[#181514]'
-            }`}
-          >
-            <BarChart3 className="w-3.5 h-3.5 text-[#5c2b35]" />
-            <span>Dasbor</span>
-          </button>
-
           <button
             type="button"
             onClick={() => onChangeTab('orders')}
@@ -830,171 +627,6 @@ export function AdminPanel({
         </div>
       </div>
 
-      {activeTab === 'dashboard' && (
-        <div className="space-y-5">
-          <AdminSalesDashboard
-            products={products}
-            orders={visibleAdminOrders}
-            ordersLoaded={ordersLoaded}
-            stockMap={stockMap}
-            photoMap={photoMap}
-            reviewsByProduct={reviewsByProduct}
-            onEditProduct={onOpenEditProduct}
-            onOpenOrdersFilter={handleOpenOrdersWithFilter}
-          />
-
-          <section className="bg-white border border-[#e4e0d8] rounded-2xl p-5 sm:p-6 space-y-5">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[#efece5]">
-              <div>
-                <p className="text-[11px] uppercase tracking-[0.16em] text-[#9f2f2f] font-semibold">
-                  Pemeliharaan Data Admin
-                </p>
-                <h3 className="font-serif text-xl sm:text-2xl font-semibold text-[#181514]">
-                  Reset Data Dashboard & Toko
-                </h3>
-                <p className="text-xs text-[#6b655f] mt-0.5">
-                  Pilih kelompok data yang ingin dikembalikan ke kondisi awal atau dibersihkan.
-                </p>
-              </div>
-              <RotateCcw className="w-5 h-5 text-[#9f2f2f] shrink-0 hidden sm:block" />
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-              <label
-                className={`border rounded-xl p-4 space-y-1.5 cursor-pointer transition-colors ${
-                  resetOrdersChecked
-                    ? 'bg-[#fbf7f6] border-[#d6b3b0]'
-                    : 'bg-[#fafaf8] border-[#e4e0d8] hover:border-[#cfc7bb]'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-[#181514]">
-                    Pesanan & Penjualan
-                  </span>
-                  <input
-                    type="checkbox"
-                    checked={resetOrdersChecked}
-                    disabled={resettingData}
-                    onChange={(e) => {
-                      setResetOrdersChecked(e.target.checked);
-                      setConfirmingReset(false);
-                    }}
-                    className="w-4 h-4 accent-[#5c2b35]"
-                  />
-                </div>
-                <p className="text-[11px] text-[#6b655f] leading-relaxed">
-                  Hapus seluruh riwayat pesanan ({visibleAdminOrders.length}) dan reset angka terjual ke 0.
-                </p>
-              </label>
-
-              <label
-                className={`border rounded-xl p-4 space-y-1.5 cursor-pointer transition-colors ${
-                  resetReviewsChecked
-                    ? 'bg-[#fbf7f6] border-[#d6b3b0]'
-                    : 'bg-[#fafaf8] border-[#e4e0d8] hover:border-[#cfc7bb]'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-[#181514]">
-                    Ulasan Pelanggan
-                  </span>
-                  <input
-                    type="checkbox"
-                    checked={resetReviewsChecked}
-                    disabled={resettingData}
-                    onChange={(e) => {
-                      setResetReviewsChecked(e.target.checked);
-                      setConfirmingReset(false);
-                    }}
-                    className="w-4 h-4 accent-[#5c2b35]"
-                  />
-                </div>
-                <p className="text-[11px] text-[#6b655f] leading-relaxed">
-                  Hapus seluruh ulasan masuk ({allReviews.length}) dan reset rating kustom produk.
-                </p>
-              </label>
-
-              <label
-                className={`border rounded-xl p-4 space-y-1.5 cursor-pointer transition-colors ${
-                  resetCatalogChecked
-                    ? 'bg-[#fbf7f6] border-[#d6b3b0]'
-                    : 'bg-[#fafaf8] border-[#e4e0d8] hover:border-[#cfc7bb]'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-[#181514]">
-                    Katalog, Stok & Beranda
-                  </span>
-                  <input
-                    type="checkbox"
-                    checked={resetCatalogChecked}
-                    disabled={resettingData}
-                    onChange={(e) => {
-                      setResetCatalogChecked(e.target.checked);
-                      setConfirmingReset(false);
-                    }}
-                    className="w-4 h-4 accent-[#5c2b35]"
-                  />
-                </div>
-                <p className="text-[11px] text-[#6b655f] leading-relaxed">
-                  Kembalikan 8 parfum awal, stok awal, serta foto & slide banner default.
-                </p>
-              </label>
-            </div>
-
-            {confirmingReset ? (
-              <div className="bg-[#fdeceb] border border-[#f2c6c2] rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="flex items-start gap-2.5 text-xs text-[#8d2f2f]">
-                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-                  <p className="leading-relaxed">
-                    Data terpilih akan dihapus dan dikembalikan secara permanen di Firestore serta browser. Yakin lanjutkan?
-                  </p>
-                </div>
-                <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto">
-                  <button
-                    type="button"
-                    disabled={resettingData}
-                    onClick={() => setConfirmingReset(false)}
-                    className="min-h-[40px] px-3.5 py-2 bg-white border border-[#e4e0d8] text-xs font-semibold text-[#3f3a36] rounded-xl cursor-pointer disabled:opacity-50"
-                  >
-                    Batal
-                  </button>
-                  <button
-                    type="button"
-                    disabled={resettingData}
-                    onClick={() => void handleExecuteDataReset()}
-                    className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 bg-[#9f2f2f] hover:bg-[#7d2222] text-white text-xs font-semibold rounded-xl cursor-pointer disabled:opacity-50 whitespace-nowrap"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    <span>{resettingData ? 'Mereset Data...' : 'Ya, Reset Permanen'}</span>
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <p className="text-xs text-[#6b655f]">
-                  {!resetOrdersChecked && !resetReviewsChecked && !resetCatalogChecked
-                    ? 'Pilih minimal satu kategori data di atas untuk mengaktifkan tombol reset.'
-                    : 'Anda akan diminta konfirmasi satu langkah lagi sebelum data dihapus.'}
-                </p>
-                <button
-                  type="button"
-                  disabled={
-                    resettingData ||
-                    (!resetOrdersChecked && !resetReviewsChecked && !resetCatalogChecked)
-                  }
-                  onClick={() => setConfirmingReset(true)}
-                  className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 bg-[#fbefee] hover:bg-[#f6dfdd] border border-[#e7c4c1] text-[#9f2f2f] text-xs font-semibold rounded-xl transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  <span>Reset Data Terpilih</span>
-                </button>
-              </div>
-            )}
-          </section>
-        </div>
-      )}
-
       {activeTab === 'beranda' && (
         <AdminHeroManager
           slides={heroSlides}
@@ -1013,7 +645,7 @@ export function AdminPanel({
                   Katalog Firestore masih kosong
                 </p>
                 <p className="text-xs text-[#5b554f]">
-                  Isi database dengan 8 koleksi parfum awal High Parfums atau tambahkan produk baru langsung.
+                  Isi database dengan 8 koleksi parfum awal Descant Parfums atau tambahkan produk baru langsung.
                 </p>
               </div>
               <button
@@ -1074,6 +706,7 @@ export function AdminPanel({
                 const currentStock = getProductStock(p, stockMap);
                 const discount = getProductDiscountInfo(p);
                 const priceRange = getProductPriceRange(p);
+                const originalRange = getProductOriginalPriceRange(p);
                 const sizePrices = getProductSizePrices(p);
                 const activeImage = photoMap[p.id] ?? p.image;
                 const ratingSummary = getProductRatingSummary(p, reviewsByProduct[p.id] ?? []);
@@ -1117,9 +750,16 @@ export function AdminPanel({
                               ? `${formatRupiah(priceRange.minPrice)} – ${formatRupiah(priceRange.maxPrice)}`
                               : formatRupiah(discount.finalPrice)}
                           </span>
-                          {discount.hasDiscount && discount.originalPrice !== null && (
+                          {discount.hasDiscount && originalRange && (
+                            <span className="text-[11px] text-[#8a827a] line-through">
+                              {originalRange.hasRange
+                                ? `${formatRupiah(originalRange.minOriginalPrice)} – ${formatRupiah(originalRange.maxOriginalPrice)}`
+                                : formatRupiah(originalRange.maxOriginalPrice)}
+                            </span>
+                          )}
+                          {discount.hasDiscount && (
                             <span className="font-bold text-[#9f2f2f]">
-                              (10ml -{discount.discountPercent}%)
+                              Diskon -{discount.discountPercent}%
                             </span>
                           )}
                         </div>
@@ -1302,40 +942,19 @@ export function AdminPanel({
 
       {activeTab === 'orders' && (
         <div className="space-y-4">
-          <div className="bg-white border border-[#e4e0d8] rounded-2xl p-4 sm:p-5 space-y-4">
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="bg-white border border-[#e4e0d8] rounded-2xl p-4 sm:p-5 space-y-3.5">
+            <div className="flex flex-wrap items-end justify-between gap-2">
               <div>
                 <h2 className="font-serif text-2xl font-semibold text-[#181514]">
-                  Manajemen Pesanan & Konfirmasi Alur
+                  Pesanan Masuk
                 </h2>
                 <p className="text-xs text-[#6b655f]">
-                  Konfirmasi setiap tahap pesanan satu kali secara berurutan hingga selesai.
+                  Pantau rincian produk bergambar dan konfirmasi tahap pesanan hingga selesai.
                 </p>
               </div>
-
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-                <div className="relative">
-                  <Search className="w-4 h-4 text-[#787169] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    type="search"
-                    value={orderSearch}
-                    onChange={(e) => setOrderSearch(e.target.value)}
-                    placeholder="Cari ID, nama, WA, produk..."
-                    className="w-full sm:w-60 min-h-[40px] pl-9 pr-3 py-2 text-base sm:text-xs bg-[#fafaf8] border border-[#e4e0d8] rounded-xl focus:outline-none focus:border-[#5c2b35]"
-                  />
-                </div>
-
-                <select
-                  value={paymentFilter}
-                  onChange={(e) => setPaymentFilter(e.target.value as PaymentFilter)}
-                  aria-label="Filter metode pembayaran"
-                  className="min-h-[40px] px-3 py-2 text-base sm:text-xs bg-[#fafaf8] border border-[#e4e0d8] rounded-xl text-[#181514] focus:outline-none focus:border-[#5c2b35]"
-                >
-                  <option value="all">Semua Pembayaran</option>
-                  <option value="midtrans">Midtrans Online</option>
-                  <option value="dana">DANA / WhatsApp</option>
-                </select>
-              </div>
+              <span className="text-xs font-medium text-[#6b655f] tabular-nums">
+                {filteredAdminOrders.length} pesanan ditampilkan
+              </span>
             </div>
 
             <div className="flex items-center gap-1 p-1 bg-[#f3f1ed] rounded-xl overflow-x-auto no-scrollbar">
@@ -1369,7 +988,7 @@ export function AdminPanel({
                   className="bg-white border border-[#e4e0d8] rounded-2xl p-5 space-y-3 animate-pulse"
                 >
                   <div className="h-4 w-48 bg-[#ece8e1] rounded" />
-                  <div className="h-3 w-full bg-[#f3f1ed] rounded" />
+                  <div className="h-14 w-full bg-[#f3f1ed] rounded-xl" />
                   <div className="h-9 w-40 bg-[#ece8e1] rounded-xl" />
                 </div>
               ))}
@@ -1379,24 +998,20 @@ export function AdminPanel({
               <p className="font-serif text-xl text-[#181514]">
                 {adminOrders.length === 0
                   ? 'Belum ada pesanan masuk'
-                  : 'Tidak ada pesanan sesuai filter'}
+                  : 'Tidak ada pesanan pada status ini'}
               </p>
               <p className="text-xs text-[#6b655f]">
                 {adminOrders.length === 0
                   ? 'Pesanan pelanggan akan tampil otomatis secara realtime.'
-                  : 'Ubah filter status, metode pembayaran, atau kata kunci pencarian.'}
+                  : 'Pilih tab status lain untuk melihat daftar pesanan.'}
               </p>
               {adminOrders.length > 0 && (
                 <button
                   type="button"
-                  onClick={() => {
-                    setOrderFilter('all');
-                    setOrderSearch('');
-                    setPaymentFilter('all');
-                  }}
+                  onClick={() => setOrderFilter('all')}
                   className="min-h-[40px] px-4 py-2 bg-[#181514] text-white text-xs font-semibold rounded-xl cursor-pointer"
                 >
-                  Reset Filter
+                  Tampilkan Semua Pesanan
                 </button>
               )}
             </div>
@@ -1424,12 +1039,12 @@ export function AdminPanel({
                 return (
                   <article
                     key={order.id}
-                    className="bg-white border border-[#e4e0d8] rounded-2xl overflow-hidden transition-colors"
+                    className="bg-white border border-[#e4e0d8] rounded-2xl overflow-hidden transition-colors hover:border-[#d5cec2]"
                   >
-                    <div className="px-4 sm:px-6 py-3.5 bg-[#fafaf8] border-b border-[#efece5] flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs">
+                    <div className="px-4 sm:px-6 py-3 bg-[#fafaf8] border-b border-[#efece5] flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
                         <span className="font-mono font-semibold text-[#181514]">
-                          #{order.id.slice(0, 12).toUpperCase()}
+                          #{order.id.slice(0, 10).toUpperCase()}
                         </span>
                         <span className="text-[#a39b92]" aria-hidden="true">·</span>
                         <span className="text-[#6b655f]">
@@ -1471,49 +1086,61 @@ export function AdminPanel({
 
                     <div className="p-4 sm:p-6 space-y-4">
                       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-                        <div className="lg:col-span-7 space-y-1.5">
-                          <p className="text-sm font-semibold text-[#181514]">
-                            {order.customerName}{' '}
-                            <span className="font-normal text-xs text-[#6b655f]">
-                              · {order.customerEmail}
-                            </span>
-                          </p>
-                          <p className="text-xs text-[#6b655f]">
-                            WA: <span className="text-[#181514] font-medium">{order.phone}</span>
-                            {' · '}
-                            Kurir: <span className="text-[#181514] font-medium">{order.courier}</span>
-                          </p>
-                          <p className="text-xs text-[#6b655f] leading-relaxed">
-                            {order.address}
-                          </p>
-                          {(order.midtransPaymentType || order.midtransTransactionId) && (
-                            <p className="text-[11px] font-mono text-[#5c2b35]">
-                              {order.midtransPaymentType ? order.midtransPaymentType.toUpperCase() : ''}
-                              {order.midtransPaymentType && order.midtransTransactionId ? ' · ' : ''}
-                              {order.midtransTransactionId ? `Tx ${order.midtransTransactionId}` : ''}
-                            </p>
-                          )}
-                        </div>
-
-                        <div className="lg:col-span-5 space-y-1.5 lg:text-right">
-                          <div className="space-y-1 text-xs text-[#3f3a36]">
-                            {(order.items ?? []).map((item, idx) => (
+                        <div className="lg:col-span-7 space-y-2.5">
+                          {(order.items ?? []).map((item, idx) => {
+                            const matchedProduct = productById[item.productId];
+                            const itemImage =
+                              photoMap[item.productId] ?? matchedProduct?.image ?? '';
+                            return (
                               <div
                                 key={`${item.productId}-${idx}`}
-                                className="flex items-center justify-between lg:justify-end gap-3 tabular-nums"
+                                className="flex items-center gap-3"
                               >
-                                <span className="truncate">
-                                  {item.name}
-                                  {item.size ? ` (${item.size})` : ''} × {item.quantity}
-                                </span>
-                                <span className="font-semibold text-[#181514] shrink-0">
+                                <div className="w-12 h-12 rounded-xl overflow-hidden bg-[#f3f1ed] border border-[#e8e4dc] shrink-0">
+                                  <FragranceArtwork
+                                    name={item.name}
+                                    category={matchedProduct?.category ?? ''}
+                                    image={itemImage}
+                                  />
+                                </div>
+                                <div className="min-w-0 flex-1">
+                                  <p className="text-sm font-semibold text-[#181514] truncate">
+                                    {item.name}
+                                  </p>
+                                  <p className="text-xs text-[#6b655f] tabular-nums">
+                                    {item.size ? `${item.size} · ` : ''}
+                                    {item.quantity} × {formatRupiah(item.price)}
+                                  </p>
+                                </div>
+                                <span className="text-xs sm:text-sm font-semibold text-[#181514] tabular-nums shrink-0">
                                   {formatRupiah(item.price * item.quantity)}
                                 </span>
                               </div>
-                            ))}
+                            );
+                          })}
+                        </div>
+
+                        <div className="lg:col-span-5 bg-[#fafaf8] border border-[#efece5] rounded-xl p-3.5 space-y-2">
+                          <div className="space-y-1">
+                            <p className="text-xs font-semibold text-[#181514]">
+                              {order.customerName}{' '}
+                              <span className="font-normal text-[#6b655f]">
+                                · {order.phone}
+                              </span>
+                            </p>
+                            <p className="text-[11px] text-[#6b655f] leading-relaxed">
+                              {order.address}
+                            </p>
+                            <p className="text-[11px] text-[#5b554f]">
+                              Kurir: <span className="font-semibold text-[#181514]">{order.courier}</span>
+                              {order.midtransPaymentType
+                                ? ` · ${order.midtransPaymentType.toUpperCase()}`
+                                : ''}
+                            </p>
                           </div>
-                          <div className="pt-2 border-t border-[#efece5] flex items-center justify-between lg:justify-end gap-3 tabular-nums">
-                            <span className="text-xs text-[#6b655f]">Total</span>
+
+                          <div className="pt-2 border-t border-[#e8e4dc] flex items-baseline justify-between gap-2 tabular-nums">
+                            <span className="text-xs text-[#6b655f]">Total Pesanan</span>
                             <span className="font-serif text-xl font-bold text-[#181514]">
                               {formatRupiah(order.total)}
                             </span>

@@ -93,13 +93,13 @@ export function HomeHeroShowcase({
 
   return (
     <section
-      aria-label="Sorotan Utama High Parfums"
+      aria-label="Sorotan Utama Descant Parfums"
       className="rounded-3xl overflow-hidden bg-[#181514] text-[#fafaf8] grid grid-cols-1 lg:grid-cols-12 items-stretch shadow-[0_24px_60px_-28px_rgba(24,21,20,0.45)]"
     >
       <div className="lg:col-span-5 p-6 sm:p-10 lg:p-12 flex flex-col justify-between gap-8 order-2 lg:order-1">
         <div className="space-y-5">
           <p className="text-[11px] uppercase tracking-[0.24em] text-[#c9ab81] font-semibold">
-            High Parfums Atelier
+            Descant Parfums Atelier
           </p>
 
           <h1 className="font-serif text-[2.25rem] sm:text-5xl lg:text-[3.35rem] leading-[1.05] text-balance font-normal text-white">
@@ -176,7 +176,7 @@ export function HomeHeroShowcase({
               {!imgFailed && slide.image ? (
                 <img
                   src={slide.image}
-                  alt={slide.title || 'High Parfums Showcase'}
+                  alt={slide.title || 'Descant Parfums Showcase'}
                   referrerPolicy="no-referrer"
                   onError={() => {
                     setFailedImages((prev) => {
@@ -190,7 +190,7 @@ export function HomeHeroShowcase({
               ) : (
                 <div className="w-full h-full flex items-center justify-center p-10 bg-gradient-to-br from-[#26201f] via-[#342624] to-[#181514]">
                   <span className="font-serif text-3xl sm:text-4xl text-[#c9ab81] tracking-[0.2em]">
-                    HIGH PARFUMS
+                    DESCANT PARFUMS
                   </span>
                 </div>
               )}
@@ -262,7 +262,7 @@ export function HomeHeroShowcase({
                     type="button"
                     role="tab"
                     aria-selected={isSelected}
-                    aria-label={`Tampilkan gambar ${idx + 1}: ${slide.title || 'High Parfums'}`}
+                    aria-label={`Tampilkan gambar ${idx + 1}: ${slide.title || 'Descant Parfums'}`}
                     onClick={() => setCurrentIndex(idx)}
                     className={`h-1.5 rounded-full transition-all cursor-pointer ${
                       isSelected

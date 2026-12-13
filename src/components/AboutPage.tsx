@@ -14,7 +14,7 @@ export function AboutPage({ onBackHome, onSelectCategory }: AboutPageProps) {
             Beranda / Tentang Kami
           </p>
           <h1 className="font-serif text-3xl sm:text-4xl text-[#181514] mt-1">
-            Tentang High Parfums
+            Tentang Descant Parfums
           </h1>
         </div>
 
@@ -36,7 +36,7 @@ export function AboutPage({ onBackHome, onSelectCategory }: AboutPageProps) {
           Aroma yang dikurasi dengan ketelitian untuk menemani setiap momen berharga.
         </h2>
         <p className="text-sm text-[#dcd6ce] leading-relaxed max-w-2xl">
-          High Parfums menghadirkan koleksi wewangian pilihan untuk pria dan wanita—mulai dari karakter floral lembut, citrus segar untuk aktivitas siang, hingga aroma woody dan oud yang mendalam pada malam hari.
+          Descant Parfums menghadirkan koleksi wewangian pilihan untuk pria dan wanita—mulai dari karakter floral lembut, citrus segar untuk aktivitas siang, hingga aroma woody dan oud yang mendalam pada malam hari.
         </p>
 
         <div className="pt-2 flex flex-wrap items-center gap-2.5">

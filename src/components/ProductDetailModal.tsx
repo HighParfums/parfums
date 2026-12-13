@@ -29,6 +29,7 @@ import {
   getProductAudience,
   getProductDiscountInfo,
   getProductRatingSummary,
+  getProductSizeOriginalPrices,
   getProductSizePrices,
   LIMITS,
   PARFUM_SIZES,
@@ -219,6 +220,7 @@ export function ProductDetailModal({
 
   const audience = getProductAudience(product);
   const sizePrices = getProductSizePrices(product);
+  const originalSizePrices = getProductSizeOriginalPrices(product);
   const discount = getProductDiscountInfo(product, selectedSize);
   const isOutOfStock = stock <= 0;
   const maxOrderQty = Math.max(1, stock);
@@ -425,9 +427,9 @@ export function ProductDetailModal({
                       )}
                     </div>
                     {discount.hasDiscount && (
-                      <div className="flex items-center gap-2 text-xs">
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
                         <span className="font-bold text-[#9f2f2f] bg-[#fbefee] px-2 py-0.5 rounded-md tabular-nums">
-                          Diskon {discount.discountPercent}%
+                          Diskon {discount.discountPercent}% · Semua ukuran
                         </span>
                         <span className="text-[#5c2b35] font-medium tabular-nums">
                           Hemat {formatRupiah(discount.savingsAmount)}
@@ -490,12 +492,15 @@ export function ProductDetailModal({
                     {PARFUM_SIZES.map((sizeOption) => {
                       const isSelected = selectedSize === sizeOption;
                       const optionPrice = sizePrices[sizeOption];
+                      const optionOriginalPrice = originalSizePrices[sizeOption];
+                      const showOptionStrike =
+                        discount.hasDiscount && optionOriginalPrice > optionPrice;
                       return (
                         <button
                           key={sizeOption}
                           type="button"
                           onClick={() => setSelectedSize(sizeOption)}
-                          className={`min-h-[52px] px-1.5 py-2 rounded-xl border text-center transition-colors cursor-pointer flex flex-col items-center justify-center gap-0.5 ${
+                          className={`min-h-[62px] px-1.5 py-2 rounded-xl border text-center transition-colors cursor-pointer flex flex-col items-center justify-center gap-0.5 ${
                             isSelected
                               ? 'bg-[#181514] border-[#181514] text-white shadow-xs'
                               : 'bg-[#fafaf8] border-[#ded9cf] text-[#181514] hover:border-[#5c2b35]'
@@ -503,9 +508,18 @@ export function ProductDetailModal({
                           aria-pressed={isSelected}
                         >
                           <span className="text-xs font-bold leading-tight">{sizeOption}</span>
+                          {showOptionStrike && (
+                            <span
+                              className={`text-[9px] line-through tabular-nums leading-tight ${
+                                isSelected ? 'text-[#a3988b]' : 'text-[#968e86]'
+                              }`}
+                            >
+                              {formatRupiah(optionOriginalPrice)}
+                            </span>
+                          )}
                           <span
-                            className={`text-[10px] tabular-nums leading-tight ${
-                              isSelected ? 'text-[#e8d9c4]' : 'text-[#6b655f]'
+                            className={`text-[10px] font-semibold tabular-nums leading-tight ${
+                              isSelected ? 'text-[#e8d9c4]' : 'text-[#181514]'
                             }`}
                           >
                             {formatRupiah(optionPrice)}

@@ -160,7 +160,7 @@ export function AccountPage({
             <span className="text-[#8f6c43] font-semibold">Profil Pelanggan</span>
           </div>
           <h1 className="font-serif text-3xl sm:text-4xl text-[#181514]">
-            {user ? 'Profil & Data Pengantaran' : 'Masuk ke High Parfums'}
+            {user ? 'Profil & Data Pengantaran' : 'Masuk ke Descant Parfums'}
           </h1>
           <p className="text-xs sm:text-sm text-[#6b655f]">
             Lengkapi identitas penerima dan detail alamat pengantaran agar proses checkout lebih cepat dan akurat.
@@ -184,7 +184,7 @@ export function AccountPage({
               <UserIcon className="w-5 h-5" />
             </div>
             <h2 className="font-serif text-3xl text-[#181514] leading-tight">
-              Selamat datang di High Parfums
+              Selamat datang di Descant Parfums
             </h2>
             <p className="text-sm text-[#6b655f] leading-relaxed">
               Masuk dengan Google untuk melengkapi data diri pengantaran produk, mempercepat checkout, dan memantau riwayat pesanan Anda.

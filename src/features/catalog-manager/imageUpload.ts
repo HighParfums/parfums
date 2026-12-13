@@ -144,6 +144,7 @@ export interface ProductPriceOverride {
   price: number;
   originalPrice?: number;
   sizePrices?: Partial<Record<ParfumSize, number>>;
+  originalSizePrices?: Partial<Record<ParfumSize, number>>;
 }
 
 function sanitizeSizePricesMap(raw: unknown): Partial<Record<ParfumSize, number>> | undefined {
@@ -176,7 +177,15 @@ export function readProductPriceOverrides(): Record<string, ProductPriceOverride
             ? Math.max(0, rawOrig)
             : 0;
         const sizePrices = sanitizeSizePricesMap((value as ProductPriceOverride).sizePrices);
-        out[key] = { price: p, originalPrice: orig, ...(sizePrices ? { sizePrices } : {}) };
+        const originalSizePrices = sanitizeSizePricesMap(
+          (value as ProductPriceOverride).originalSizePrices,
+        );
+        out[key] = {
+          price: p,
+          originalPrice: orig,
+          ...(sizePrices ? { sizePrices } : {}),
+          ...(originalSizePrices ? { originalSizePrices } : {}),
+        };
       }
     }
     return out;

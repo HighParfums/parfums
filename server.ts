@@ -885,7 +885,7 @@ async function startServer() {
 
   const port = 3000;
   app.listen(port, '0.0.0.0', () => {
-    console.log(`High Parfums server listening on http://0.0.0.0:${port}`);
+    console.log(`Descant Parfums server listening on http://0.0.0.0:${port}`);
   });
 }
 

@@ -3,6 +3,7 @@ import {
   formatRupiah,
   getProductAudience,
   getProductDiscountInfo,
+  getProductOriginalPriceRange,
   getProductPriceRange,
   getProductRatingSummary,
   PARFUM_SIZES,
@@ -35,6 +36,7 @@ export function ProductCard({
   const audience = getProductAudience(product);
   const discount = getProductDiscountInfo(product);
   const priceRange = getProductPriceRange(product);
+  const origRange = getProductOriginalPriceRange(product);
   const isOutOfStock = stock <= 0;
 
   return (
@@ -121,12 +123,14 @@ export function ProductCard({
         <div className="mt-3 pt-3 border-t border-[#efece5] flex items-end justify-between gap-2">
           <div className="min-w-0">
             {discount.hasDiscount && discount.originalPrice !== null && (
-              <div className="flex items-center gap-1.5 mb-0.5">
+              <div className="flex flex-wrap items-center gap-1.5 mb-0.5">
                 <span className="text-[11px] font-bold text-[#9f2f2f] bg-[#fbefee] px-1.5 py-0.5 rounded-md tabular-nums">
-                  10ml -{discount.discountPercent}%
+                  Diskon -{discount.discountPercent}%
                 </span>
                 <span className="text-xs text-[#8a827a] line-through tabular-nums truncate">
-                  {formatRupiah(discount.originalPrice)}
+                  {origRange.hasRange
+                    ? `${formatRupiah(origRange.minOriginalPrice)} – ${formatRupiah(origRange.maxOriginalPrice)}`
+                    : formatRupiah(discount.originalPrice)}
                 </span>
               </div>
             )}

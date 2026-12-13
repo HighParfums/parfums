@@ -28,7 +28,6 @@ import { AboutPage } from './components/AboutPage';
 import { AccountPage } from './components/AccountPage';
 import {
   AdminPanel,
-  type AdminResetLocalOptions,
   type AdminWorkspaceTab,
 } from './components/AdminPanel';
 import { CartCheckoutDrawer, type CartEntry } from './components/CartCheckoutDrawer';
@@ -125,7 +124,7 @@ const CATEGORY_PAGE_META: Record<
     kicker: 'Full Collection',
     title: 'Semua Koleksi Parfum',
     subtitle:
-      'Seluruh pilihan Eau de Parfum dan Extrait High Parfums untuk penggunaan harian maupun acara khusus.',
+      'Seluruh pilihan Eau de Parfum dan Extrait Descant Parfums untuk penggunaan harian maupun acara khusus.',
     cardNote: 'Seluruh koleksi aroma',
   },
   Pria: {
@@ -202,9 +201,7 @@ function parseHashRoute(hash: string): ParsedHashRoute {
           ? 'beranda'
           : sub === 'ulasan'
             ? 'reviews'
-            : sub === 'pesanan'
-              ? 'orders'
-              : 'dashboard';
+            : 'orders';
     return { page: 'admin', adminTab };
   }
   if (clean.startsWith('kategori/')) {
@@ -235,9 +232,7 @@ function buildHashRoute(
           ? 'beranda'
           : adminTab === 'reviews'
             ? 'ulasan'
-            : adminTab === 'orders'
-              ? 'pesanan'
-              : 'dashboard';
+            : 'pesanan';
     return `#/admin/${tabSlug}`;
   }
   return `#/kategori/${category.toLowerCase()}`;
@@ -319,7 +314,7 @@ function Storefront() {
   const [cart, setCart] = useState<Record<string, number>>({});
   const [cartOpen, setCartOpen] = useState(false);
   const [adminTab, setAdminTab] = useState<AdminWorkspaceTab>(
-    initialRoute.adminTab ?? 'dashboard',
+    initialRoute.adminTab ?? 'orders',
   );
   const [productFormOpen, setProductFormOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
@@ -449,6 +444,9 @@ function Storefront() {
                       stock: Math.max(0, Math.floor(item.stock ?? 15)),
                       originalPrice: Number(item.originalPrice ?? 0),
                       ...(item.sizePrices ? { sizePrices: item.sizePrices } : {}),
+                      ...(item.originalSizePrices
+                        ? { originalSizePrices: item.originalSizePrices }
+                        : {}),
                     }
                   : baseDoc,
               );
@@ -567,6 +565,7 @@ function Storefront() {
         price: priceOverride?.price ?? p.price,
         originalPrice: priceOverride?.originalPrice ?? p.originalPrice,
         sizePrices: priceOverride?.sizePrices ?? p.sizePrices,
+        originalSizePrices: priceOverride?.originalSizePrices ?? p.originalSizePrices,
         rating: ratingOverride?.rating ?? p.rating,
         reviews: ratingOverride?.reviews ?? p.reviews,
         image: photoOverrides[p.id] ?? p.image,
@@ -582,6 +581,10 @@ function Storefront() {
         price: priceOverride?.price ?? p.price,
         originalPrice: priceOverride?.originalPrice ?? p.originalPrice,
         sizePrices: priceOverride?.sizePrices ?? p.sizePrices ?? existing?.sizePrices,
+        originalSizePrices:
+          priceOverride?.originalSizePrices ??
+          p.originalSizePrices ??
+          existing?.originalSizePrices,
         rating: ratingOverride?.rating ?? p.rating,
         reviews: ratingOverride?.reviews ?? p.reviews,
         image: photoOverrides[p.id] ?? p.image ?? existing?.image ?? '',
@@ -691,7 +694,7 @@ function Storefront() {
   );
 
   const handleOpenUnifiedAdminMenu = useCallback(
-    (targetTab: AdminWorkspaceTab = 'catalog') => {
+    (targetTab: AdminWorkspaceTab = 'orders') => {
       navigateTo('admin', { adminTab: targetTab });
     },
     [navigateTo],
@@ -707,34 +710,6 @@ function Storefront() {
     },
     [categoryFilter],
   );
-
-  const handleResetLocalStoreData = useCallback((options: AdminResetLocalOptions) => {
-    if (options.resetRatings) {
-      try {
-        window.localStorage.removeItem('high_parfums_product_ratings_v1');
-      } catch {
-        // Ignore storage error
-      }
-      setRatingOverrides({});
-    }
-    if (options.resetCatalogAndHero) {
-      try {
-        window.localStorage.removeItem('high_parfums_custom_products_v1');
-        window.localStorage.removeItem('high_parfums_product_photos_v1');
-        window.localStorage.removeItem('high_parfums_product_prices_v1');
-        window.localStorage.removeItem('high_parfums_stock_v1');
-        window.localStorage.removeItem('high_parfums_hero_slides_v1');
-      } catch {
-        // Ignore storage error
-      }
-      setCustomProducts([]);
-      setPhotoOverrides({});
-      setPriceOverrides({});
-      setStockOverrides({});
-      setLocalHeroSlides(buildDefaultHeroSlides());
-      setCart({});
-    }
-  }, []);
 
   const handleSaveLocalProduct = useCallback((input: ProductSaveInput): string => {
     const id =
@@ -752,6 +727,7 @@ function Storefront() {
       price: input.price,
       originalPrice: input.originalPrice,
       sizePrices: input.sizePrices,
+      originalSizePrices: input.originalSizePrices,
       stock: input.stock,
       sold: input.sold,
       tag: input.tag,
@@ -1016,7 +992,7 @@ function Storefront() {
         onNavigateOrders={() => navigateTo('orders')}
         onNavigateAbout={() => navigateTo('about')}
         onNavigateAccount={() => navigateTo('account')}
-        onNavigateAdmin={() => handleOpenUnifiedAdminMenu('dashboard')}
+        onNavigateAdmin={() => handleOpenUnifiedAdminMenu('orders')}
         onOpenCart={() => setCartOpen(true)}
       />
 
@@ -1069,7 +1045,7 @@ function Storefront() {
             <section className="bg-[#f3f1ed] border border-[#e4e0d8] rounded-3xl p-6 sm:p-10 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
               <div className="lg:col-span-8 space-y-3">
                 <p className="text-[11px] uppercase tracking-[0.2em] text-[#8f6c43] font-semibold">
-                  Tentang High Parfums
+                  Tentang Descant Parfums
                 </p>
                 <h2 className="font-serif text-2xl sm:text-3xl text-[#181514] text-balance">
                   Kurasi wewangian elegan dengan pengemasan berlapis aman
@@ -1275,7 +1251,6 @@ function Storefront() {
               onRemovePhotoOverride={handleRemovePhotoOverride}
               onOpenAddProduct={handleOpenAddProduct}
               onOpenEditProduct={handleOpenEditProduct}
-              onResetLocalStoreData={handleResetLocalStoreData}
               onBackToStore={() => navigateTo('home')}
               onShowToast={showToast}
             />
@@ -1285,7 +1260,7 @@ function Storefront() {
                 Halaman Khusus Admin
               </h1>
               <p className="text-xs sm:text-sm text-[#6b655f]">
-                Masuk menggunakan akun admin terdaftar untuk mengelola katalog produk, ulasan pelanggan, dan dasbor penjualan.
+                Masuk menggunakan akun admin terdaftar untuk mengelola katalog produk, ulasan pelanggan, dan pesanan masuk.
               </p>
               <div className="flex flex-wrap items-center justify-center gap-2.5">
                 <button
@@ -1313,10 +1288,10 @@ function Storefront() {
       <footer className="bg-[#181514] text-[#e8e2d9] py-10 px-4 sm:px-6 text-center">
         <div className="max-w-[1200px] mx-auto space-y-2">
           <p className="font-serif text-2xl font-bold tracking-[0.14em]">
-            High Parfums
+            Descant Parfums
           </p>
           <p className="text-xs text-[#a9a196]">
-            Find a scent that feels like you. © 2026 High Parfums
+            Find a scent that feels like you. © 2026 Descant Parfums
           </p>
         </div>
       </footer>
@@ -1364,7 +1339,7 @@ function Storefront() {
         {isAdmin ? (
           <button
             type="button"
-            onClick={() => handleOpenUnifiedAdminMenu('dashboard')}
+            onClick={() => handleOpenUnifiedAdminMenu('orders')}
             className={`h-full flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
               activePage === 'admin' ? 'text-[#5c2b35]' : 'text-[#787169]'
             }`}

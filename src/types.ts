@@ -127,6 +127,7 @@ export interface Product {
   price: number;
   originalPrice?: number;
   sizePrices?: Partial<Record<ParfumSize, number>>;
+  originalSizePrices?: Partial<Record<ParfumSize, number>>;
   rating: number;
   reviews: number;
   sold: number;
@@ -303,7 +304,7 @@ export function buildDanaWhatsAppMessage(order: DanaWhatsAppOrderInput): string 
     .join('\n');
 
   return [
-    'Halo Admin High Parfums, saya ingin konfirmasi pesanan pembayaran *DANA*:',
+    'Halo Admin Descant Parfums, saya ingin konfirmasi pesanan pembayaran *DANA*:',
     '',
     `ID Pesanan: #${order.orderId}`,
     `Nama Penerima: ${order.customerName}`,
@@ -461,6 +462,61 @@ export function getProductPriceRange(product: Pick<Product, 'price' | 'sizePrice
   };
 }
 
+export function getProductSizeOriginalPrices(
+  product: Pick<Product, 'price' | 'originalPrice' | 'sizePrices' | 'originalSizePrices'>,
+): ProductSizePrices {
+  const sellingPrices = getProductSizePrices(product);
+  const sell10 = sellingPrices['10ml'];
+  const rawOriginal10 =
+    typeof product.originalSizePrices?.['10ml'] === 'number' &&
+    Number.isFinite(product.originalSizePrices['10ml']) &&
+    product.originalSizePrices['10ml'] > sell10
+      ? Math.round(product.originalSizePrices['10ml'])
+      : typeof product.originalPrice === 'number' &&
+          Number.isFinite(product.originalPrice) &&
+          product.originalPrice > sell10
+        ? Math.round(product.originalPrice)
+        : sell10;
+
+  const result = {} as ProductSizePrices;
+  for (const sz of PARFUM_SIZES) {
+    const explicitOrig = product.originalSizePrices?.[sz];
+    const selling = sellingPrices[sz];
+    if (
+      typeof explicitOrig === 'number' &&
+      Number.isFinite(explicitOrig) &&
+      explicitOrig > selling
+    ) {
+      result[sz] = Math.round(explicitOrig);
+    } else if (rawOriginal10 > sell10 && sell10 > 0) {
+      result[sz] =
+        sz === '10ml'
+          ? rawOriginal10
+          : Math.max(selling, Math.round((selling * rawOriginal10) / sell10));
+    } else {
+      result[sz] = selling;
+    }
+  }
+  return result;
+}
+
+export function getProductOriginalPriceRange(
+  product: Pick<Product, 'price' | 'originalPrice' | 'sizePrices' | 'originalSizePrices'>,
+): {
+  minOriginalPrice: number;
+  maxOriginalPrice: number;
+  hasRange: boolean;
+} {
+  const values = Object.values(getProductSizeOriginalPrices(product));
+  const minOriginalPrice = Math.min(...values);
+  const maxOriginalPrice = Math.max(...values);
+  return {
+    minOriginalPrice,
+    maxOriginalPrice,
+    hasRange: minOriginalPrice !== maxOriginalPrice,
+  };
+}
+
 export interface ProductDiscountInfo {
   hasDiscount: boolean;
   finalPrice: number;
@@ -470,30 +526,34 @@ export interface ProductDiscountInfo {
 }
 
 export function getProductDiscountInfo(
-  product: Pick<Product, 'price' | 'originalPrice' | 'sizePrices'>,
+  product: Pick<Product, 'price' | 'originalPrice' | 'sizePrices' | 'originalSizePrices'>,
   size?: ParfumSize,
 ): ProductDiscountInfo {
+  const sellingPrices = getProductSizePrices(product);
+  const originalPrices = getProductSizeOriginalPrices(product);
+
   const finalPrice = size
-    ? getProductPriceForSize(product, size)
+    ? sellingPrices[normalizeParfumSize(size)]
     : Math.max(0, Number(product.price || 0));
-  const rawOriginal =
-    typeof product.originalPrice === 'number' && Number.isFinite(product.originalPrice)
-      ? Math.max(0, product.originalPrice)
+
+  const baseSell10 = sellingPrices['10ml'];
+  const baseOrig10 = originalPrices['10ml'];
+  const uniformDiscountPercent =
+    baseOrig10 > baseSell10 && baseOrig10 > 0
+      ? Math.max(1, Math.min(99, Math.round(((baseOrig10 - baseSell10) / baseOrig10) * 100)))
       : 0;
-  const base10mlPrice = getProductPriceForSize(product, '10ml');
-  const effectiveOriginal =
-    rawOriginal > base10mlPrice && base10mlPrice > 0
-      ? size && size !== '10ml'
-        ? Math.round((rawOriginal * finalPrice) / base10mlPrice)
-        : rawOriginal
-      : 0;
+
+  const effectiveOriginal = size
+    ? originalPrices[normalizeParfumSize(size)]
+    : baseOrig10;
 
   if (effectiveOriginal > finalPrice) {
     const savingsAmount = effectiveOriginal - finalPrice;
-    const discountPercent = Math.max(
+    const perSizePercent = Math.max(
       1,
       Math.min(99, Math.round((savingsAmount / effectiveOriginal) * 100)),
     );
+    const discountPercent = uniformDiscountPercent > 0 ? uniformDiscountPercent : perSizePercent;
     return {
       hasDiscount: true,
       finalPrice,

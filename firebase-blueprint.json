@@ -131,6 +131,17 @@
             "10ml": { "type": "number" }
           }
         },
+        "originalSizePrices": {
+          "type": "object",
+          "description": "Optional per-ml original prices before uniform discount in IDR for 1ml, 2ml, 3ml, 5ml, and 10ml",
+          "properties": {
+            "1ml": { "type": "number" },
+            "2ml": { "type": "number" },
+            "3ml": { "type": "number" },
+            "5ml": { "type": "number" },
+            "10ml": { "type": "number" }
+          }
+        },
         "rating": {
           "type": "number",
           "description": "Average rating from 0 to 5"

@@ -50,7 +50,7 @@ export function Navbar({
             aria-hidden="true"
             className="w-6 h-6 sm:w-7 sm:h-7 rounded-lg shrink-0"
           />
-          <span>High Parfums</span>
+          <span>Descant Parfums</span>
         </button>
 
         <nav
