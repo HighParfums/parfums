@@ -1,12 +1,19 @@
 import { useMemo, useState } from 'react';
-import { BarChart3, Edit3, Package, ShoppingBag, Star, TrendingUp } from 'lucide-react';
+import {
+  AlertCircle,
+  ArrowUpRight,
+  Edit3,
+  Package,
+  ShoppingBag,
+  Star,
+  TrendingUp,
+} from 'lucide-react';
 import {
   formatRupiah,
   getProductDiscountInfo,
   getProductRatingSummary,
   getProductStock,
   MIDTRANS_PAYMENT_METHOD,
-  ORDER_STATUSES,
   type Order,
   type Product,
   type ProductReview,
@@ -14,6 +21,15 @@ import {
 import { FragranceArtwork } from './FragranceArtwork';
 
 type SalesTimeframe = 'all' | '30d' | '7d' | 'today';
+
+export type AdminOrderQuickFilter =
+  | 'all'
+  | 'cancel_requests'
+  | 'awaiting_action'
+  | 'Diproses'
+  | 'Dikirim'
+  | 'Selesai'
+  | 'Dibatalkan';
 
 interface AdminSalesDashboardProps {
   products: Product[];
@@ -23,6 +39,7 @@ interface AdminSalesDashboardProps {
   photoMap: Record<string, string>;
   reviewsByProduct: Record<string, ProductReview[]>;
   onEditProduct: (product: Product) => void;
+  onOpenOrdersFilter?: (filter: AdminOrderQuickFilter) => void;
 }
 
 function getOrderTimestampSeconds(order: Order): number | null {
@@ -41,6 +58,7 @@ export function AdminSalesDashboard({
   photoMap,
   reviewsByProduct,
   onEditProduct,
+  onOpenOrdersFilter,
 }: AdminSalesDashboardProps) {
   const [timeframe, setTimeframe] = useState<SalesTimeframe>('all');
   const [sortBy, setSortBy] = useState<'revenue' | 'units' | 'rating'>('revenue');
@@ -92,7 +110,7 @@ export function AdminSalesDashboard({
 
     let ratingWeightSum = 0;
     let totalReviewsCount = 0;
-    let liveReviewsCount = 0;
+    let totalWeight = 0;
 
     products.forEach((p) => {
       const live = reviewsByProduct[p.id] ?? [];
@@ -100,30 +118,23 @@ export function AdminSalesDashboard({
       const weight = Math.max(1, rSummary.totalReviews);
       ratingWeightSum += rSummary.rating * weight;
       totalReviewsCount += rSummary.totalReviews;
-      liveReviewsCount += rSummary.liveReviewsCount;
+      totalWeight += weight;
     });
 
     const storeRating =
-      products.length > 0
-        ? (
-            ratingWeightSum /
-            products.reduce((acc, p) => {
-              const r = getProductRatingSummary(p, reviewsByProduct[p.id] ?? []);
-              return acc + Math.max(1, r.totalReviews);
-            }, 0)
-          ).toFixed(1)
+      products.length > 0 && totalWeight > 0
+        ? (ratingWeightSum / totalWeight).toFixed(1)
         : '5.0';
 
     const midtransOrders = validOrders.filter((o) => o.payment === MIDTRANS_PAYMENT_METHOD);
     const danaOrders = validOrders.filter((o) => o.payment !== MIDTRANS_PAYMENT_METHOD);
 
-    const statusCounts = ORDER_STATUSES.map((status) => ({
-      status,
-      count: filteredOrders.filter((o) => o.status === status).length,
-      revenue: filteredOrders
-        .filter((o) => o.status === status)
-        .reduce((sum, o) => sum + Number(o.total || 0), 0),
-    }));
+    const cancelRequestsCount = filteredOrders.filter((o) => o.cancelStatus === 'requested').length;
+    const awaitingActionCount = filteredOrders.filter(
+      (o) => o.status === 'Menunggu pembayaran' || o.status === 'Menunggu konfirmasi',
+    ).length;
+    const processingCount = filteredOrders.filter((o) => o.status === 'Diproses').length;
+    const shippedCount = filteredOrders.filter((o) => o.status === 'Dikirim').length;
 
     return {
       grossRevenue,
@@ -135,39 +146,36 @@ export function AdminSalesDashboard({
       avgOrderValue,
       storeRating,
       totalReviewsCount,
-      liveReviewsCount,
       midtransCount: midtransOrders.length,
       midtransRevenue: midtransOrders.reduce((s, o) => s + Number(o.total || 0), 0),
       danaCount: danaOrders.length,
       danaRevenue: danaOrders.reduce((s, o) => s + Number(o.total || 0), 0),
-      statusCounts,
+      cancelRequestsCount,
+      awaitingActionCount,
+      processingCount,
+      shippedCount,
     };
   }, [filteredOrders, products, reviewsByProduct]);
 
   const productPerformance = useMemo(() => {
-    const orderStatsByProduct: Record<string, { units: number; revenue: number; ordersCount: number }> = {};
+    const orderStatsByProduct: Record<string, { units: number; revenue: number }> = {};
 
     filteredOrders
       .filter((o) => o.status !== 'Dibatalkan')
       .forEach((order) => {
-        const seenInOrder = new Set<string>();
         (order.items ?? []).forEach((item) => {
           if (!orderStatsByProduct[item.productId]) {
-            orderStatsByProduct[item.productId] = { units: 0, revenue: 0, ordersCount: 0 };
+            orderStatsByProduct[item.productId] = { units: 0, revenue: 0 };
           }
           const qty = Math.max(0, Number(item.quantity || 0));
           const rev = Math.max(0, Number(item.price || 0) * qty);
           orderStatsByProduct[item.productId].units += qty;
           orderStatsByProduct[item.productId].revenue += rev;
-          if (!seenInOrder.has(item.productId)) {
-            orderStatsByProduct[item.productId].ordersCount += 1;
-            seenInOrder.add(item.productId);
-          }
         });
       });
 
     const rows = products.map((product) => {
-      const orderStat = orderStatsByProduct[product.id] ?? { units: 0, revenue: 0, ordersCount: 0 };
+      const orderStat = orderStatsByProduct[product.id] ?? { units: 0, revenue: 0 };
       const discount = getProductDiscountInfo(product);
       const stock = getProductStock(product, stockMap);
       const ratingSummary = getProductRatingSummary(product, reviewsByProduct[product.id] ?? []);
@@ -179,7 +187,6 @@ export function AdminSalesDashboard({
         ratingSummary,
         orderUnits: orderStat.units,
         orderRevenue: orderStat.revenue,
-        ordersCount: orderStat.ordersCount,
         catalogSold: Math.max(0, Math.floor(Number(product.sold || 0))),
       };
     });
@@ -201,25 +208,68 @@ export function AdminSalesDashboard({
     return { rows, maxRevenue };
   }, [filteredOrders, products, stockMap, photoMap, reviewsByProduct, sortBy]);
 
+  const pipelineRows: Array<{
+    label: string;
+    count: number;
+    filter: AdminOrderQuickFilter;
+    tone: string;
+  }> = [
+    {
+      label: 'Pengajuan Pembatalan',
+      count: summary.cancelRequestsCount,
+      filter: 'cancel_requests',
+      tone: summary.cancelRequestsCount > 0 ? 'text-[#9f2f2f]' : 'text-[#6b655f]',
+    },
+    {
+      label: 'Menunggu Bayar / Konfirmasi',
+      count: summary.awaitingActionCount,
+      filter: 'awaiting_action',
+      tone: 'text-[#9b6b19]',
+    },
+    {
+      label: 'Sedang Diproses',
+      count: summary.processingCount,
+      filter: 'Diproses',
+      tone: 'text-[#5c2b35]',
+    },
+    {
+      label: 'Dalam Pengiriman',
+      count: summary.shippedCount,
+      filter: 'Dikirim',
+      tone: 'text-[#285d7a]',
+    },
+    {
+      label: 'Pesanan Selesai',
+      count: summary.completedCount,
+      filter: 'Selesai',
+      tone: 'text-[#1f7a47]',
+    },
+    {
+      label: 'Dibatalkan',
+      count: summary.cancelledCount,
+      filter: 'Dibatalkan',
+      tone: 'text-[#6b655f]',
+    },
+  ];
+
   return (
     <div className="space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white border border-[#e4e0d8] rounded-2xl p-4 sm:p-5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h3 className="font-serif text-xl font-semibold text-[#181514] flex items-center gap-2">
-            <BarChart3 className="w-4 h-4 text-[#5c2b35]" />
-            <span>Dasbor Penjualan Produk</span>
-          </h3>
+          <h2 className="font-serif text-2xl font-semibold text-[#181514]">
+            Ringkasan Performa Toko
+          </h2>
           <p className="text-xs text-[#6b655f] mt-0.5">
             {ordersLoaded
-              ? 'Dihitung langsung secara realtime dari transaksi pesanan & katalog Firestore.'
-              : 'Menyinkronkan data pesanan realtime...'}
+              ? 'Metrik penjualan dan alur pesanan terhitung langsung dari Firestore.'
+              : 'Menyinkronkan data pesanan...'}
           </p>
         </div>
 
-        <div className="flex items-center gap-1 p-1 bg-[#f3f1ed] rounded-xl overflow-x-auto no-scrollbar self-start sm:self-auto">
+        <div className="flex items-center gap-1 p-1 bg-[#f0ede7] rounded-xl overflow-x-auto no-scrollbar self-start sm:self-auto">
           {(
             [
-              ['all', 'Semua Waktu'],
+              ['all', 'Semua'],
               ['30d', '30 Hari'],
               ['7d', '7 Hari'],
               ['today', 'Hari Ini'],
@@ -229,9 +279,9 @@ export function AdminSalesDashboard({
               key={key}
               type="button"
               onClick={() => setTimeframe(key)}
-              className={`min-h-[36px] px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`min-h-[36px] px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 timeframe === key
-                  ? 'bg-white text-[#181514] shadow-sm'
+                  ? 'bg-white text-[#181514] shadow-xs'
                   : 'text-[#6b655f] hover:text-[#181514]'
               }`}
             >
@@ -241,69 +291,84 @@ export function AdminSalesDashboard({
         </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="bg-white border border-[#e4e0d8] rounded-2xl p-4 sm:p-5 space-y-2">
-          <div className="flex items-center justify-between text-xs text-[#6b655f]">
-            <span>Omzet Penjualan Nyata</span>
-            <TrendingUp className="w-4 h-4 text-[#5c2b35]" />
-          </div>
-          <p className="text-2xl font-bold text-[#181514] tabular-nums">
-            {formatRupiah(summary.grossRevenue)}
-          </p>
-          <p className="text-[11px] text-[#6b655f] tabular-nums">
-            Terverifikasi / Diproses: <strong className="text-[#35634f]">{formatRupiah(summary.paidOrActiveRevenue)}</strong>
-          </p>
+      {!ordersLoaded ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+          {[0, 1, 2, 3].map((idx) => (
+            <div
+              key={idx}
+              className="bg-white border border-[#e4e0d8] rounded-2xl p-5 space-y-2.5 animate-pulse"
+            >
+              <div className="h-3 w-24 bg-[#ece8e1] rounded" />
+              <div className="h-7 w-32 bg-[#ece8e1] rounded" />
+              <div className="h-3 w-28 bg-[#f3f1ed] rounded" />
+            </div>
+          ))}
         </div>
-
-        <div className="bg-white border border-[#e4e0d8] rounded-2xl p-4 sm:p-5 space-y-2">
-          <div className="flex items-center justify-between text-xs text-[#6b655f]">
-            <span>Pesanan Masuk</span>
-            <ShoppingBag className="w-4 h-4 text-[#8f6c43]" />
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+          <div className="bg-white border border-[#e4e0d8] rounded-2xl p-5 space-y-1.5">
+            <div className="flex items-center justify-between text-xs text-[#6b655f]">
+              <span>Omzet Penjualan</span>
+              <TrendingUp className="w-4 h-4 text-[#5c2b35]" />
+            </div>
+            <p className="text-2xl font-bold text-[#181514] tabular-nums tracking-tight">
+              {formatRupiah(summary.grossRevenue)}
+            </p>
+            <p className="text-xs text-[#6b655f] tabular-nums">
+              Terbayar / aktif: <strong className="text-[#1f7a47]">{formatRupiah(summary.paidOrActiveRevenue)}</strong>
+            </p>
           </div>
-          <p className="text-2xl font-bold text-[#181514] tabular-nums">
-            {summary.validOrdersCount.toLocaleString('id-ID')}
-          </p>
-          <p className="text-[11px] text-[#6b655f] tabular-nums">
-            {summary.completedCount} selesai · {summary.cancelledCount} dibatalkan
-          </p>
-        </div>
 
-        <div className="bg-white border border-[#e4e0d8] rounded-2xl p-4 sm:p-5 space-y-2">
-          <div className="flex items-center justify-between text-xs text-[#6b655f]">
-            <span>Unit Terjual (Pesanan)</span>
-            <Package className="w-4 h-4 text-[#5c2b35]" />
+          <div className="bg-white border border-[#e4e0d8] rounded-2xl p-5 space-y-1.5">
+            <div className="flex items-center justify-between text-xs text-[#6b655f]">
+              <span>Pesanan Valid</span>
+              <ShoppingBag className="w-4 h-4 text-[#8f6c43]" />
+            </div>
+            <p className="text-2xl font-bold text-[#181514] tabular-nums tracking-tight">
+              {summary.validOrdersCount.toLocaleString('id-ID')}
+            </p>
+            <p className="text-xs text-[#6b655f] tabular-nums">
+              {summary.completedCount} selesai · {summary.cancelledCount} batal
+            </p>
           </div>
-          <p className="text-2xl font-bold text-[#181514] tabular-nums">
-            {summary.totalUnitsOrdered.toLocaleString('id-ID')} botol
-          </p>
-          <p className="text-[11px] text-[#6b655f] tabular-nums">
-            Rata-rata order: <strong className="text-[#181514]">{formatRupiah(summary.avgOrderValue)}</strong>
-          </p>
-        </div>
 
-        <div className="bg-white border border-[#e4e0d8] rounded-2xl p-4 sm:p-5 space-y-2">
-          <div className="flex items-center justify-between text-xs text-[#6b655f]">
-            <span>Bintang & Ulasan Toko</span>
-            <Star className="w-4 h-4 fill-[#8f6c43] text-[#8f6c43]" />
+          <div className="bg-white border border-[#e4e0d8] rounded-2xl p-5 space-y-1.5">
+            <div className="flex items-center justify-between text-xs text-[#6b655f]">
+              <span>Botol Terjual</span>
+              <Package className="w-4 h-4 text-[#5c2b35]" />
+            </div>
+            <p className="text-2xl font-bold text-[#181514] tabular-nums tracking-tight">
+              {summary.totalUnitsOrdered.toLocaleString('id-ID')}
+            </p>
+            <p className="text-xs text-[#6b655f] tabular-nums">
+              Rata-rata: <strong className="text-[#181514]">{formatRupiah(summary.avgOrderValue)}</strong>
+            </p>
           </div>
-          <p className="text-2xl font-bold text-[#181514] tabular-nums">
-            {summary.storeRating} / 5.0
-          </p>
-          <p className="text-[11px] text-[#6b655f] tabular-nums">
-            {summary.totalReviewsCount.toLocaleString('id-ID')} total ulasan ({summary.liveReviewsCount} realtime)
-          </p>
-        </div>
-      </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        <div className="lg:col-span-8 bg-white border border-[#e4e0d8] rounded-2xl p-4 sm:p-6 space-y-4">
+          <div className="bg-white border border-[#e4e0d8] rounded-2xl p-5 space-y-1.5">
+            <div className="flex items-center justify-between text-xs text-[#6b655f]">
+              <span>Rating Toko</span>
+              <Star className="w-4 h-4 fill-[#8f6c43] text-[#8f6c43]" />
+            </div>
+            <p className="text-2xl font-bold text-[#181514] tabular-nums tracking-tight">
+              {summary.storeRating} <span className="text-sm font-normal text-[#8a827a]">/ 5.0</span>
+            </p>
+            <p className="text-xs text-[#6b655f] tabular-nums">
+              {summary.totalReviewsCount.toLocaleString('id-ID')} ulasan katalog
+            </p>
+          </div>
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+        <div className="lg:col-span-7 bg-white border border-[#e4e0d8] rounded-2xl p-5 sm:p-6 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[#efece5]">
             <div>
-              <h4 className="font-serif text-lg font-semibold text-[#181514]">
-                Performa Penjualan Per Produk
-              </h4>
+              <h3 className="font-serif text-xl font-semibold text-[#181514]">
+                Performa Produk
+              </h3>
               <p className="text-xs text-[#6b655f]">
-                Urutan berdasarkan omzet nyata, jumlah unit dipesan, atau rating bintang realtime.
+                Urutkan berdasarkan omzet, unit terjual, atau rating.
               </p>
             </div>
 
@@ -311,7 +376,7 @@ export function AdminSalesDashboard({
               {(
                 [
                   ['revenue', 'Omzet'],
-                  ['units', 'Unit Terjual'],
+                  ['units', 'Unit'],
                   ['rating', 'Rating'],
                 ] as const
               ).map(([key, label]) => (
@@ -321,7 +386,7 @@ export function AdminSalesDashboard({
                   onClick={() => setSortBy(key)}
                   className={`min-h-[34px] px-3 py-1 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
                     sortBy === key
-                      ? 'bg-white text-[#181514] shadow-sm'
+                      ? 'bg-white text-[#181514] shadow-xs'
                       : 'text-[#6b655f] hover:text-[#181514]'
                   }`}
                 >
@@ -332,21 +397,21 @@ export function AdminSalesDashboard({
           </div>
 
           {productPerformance.rows.length === 0 ? (
-            <p className="text-xs text-[#6b655f] py-6 text-center">
+            <p className="text-xs text-[#6b655f] py-8 text-center">
               Belum ada produk di katalog untuk dianalisis.
             </p>
           ) : (
-            <div className="divide-y divide-[#efece5]">
+            <div className="divide-y divide-[#f1eee8]">
               {productPerformance.rows.map((row) => {
                 const barWidth =
                   row.orderRevenue > 0
-                    ? Math.max(6, Math.round((row.orderRevenue / productPerformance.maxRevenue) * 100))
+                    ? Math.max(5, Math.round((row.orderRevenue / productPerformance.maxRevenue) * 100))
                     : 0;
                 return (
-                  <div key={row.product.id} className="py-3.5 space-y-2">
+                  <div key={row.product.id} className="py-3 first:pt-0 last:pb-0 space-y-2">
                     <div className="flex items-center justify-between gap-3">
                       <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-11 h-11 rounded-lg overflow-hidden bg-[#f1eee8] border border-[#e4e0d8] shrink-0">
+                        <div className="w-10 h-10 rounded-lg overflow-hidden bg-[#f1eee8] border border-[#e4e0d8] shrink-0">
                           <FragranceArtwork
                             name={row.product.name}
                             category={row.product.category}
@@ -357,16 +422,10 @@ export function AdminSalesDashboard({
                           <p className="text-sm font-semibold text-[#181514] truncate">
                             {row.product.name}
                           </p>
-                          <p className="text-xs text-[#6b655f] tabular-nums flex flex-wrap items-center gap-x-1.5">
-                            <span>{formatRupiah(row.discount.finalPrice)}</span>
-                            {row.discount.hasDiscount && (
-                              <span className="text-[#9f2f2f] font-semibold">
-                                (-{row.discount.discountPercent}%)
-                              </span>
-                            )}
-                            <span>·</span>
-                            <span>★ {row.ratingSummary.ratingFormatted} ({row.ratingSummary.totalReviews})</span>
-                            <span>·</span>
+                          <p className="text-xs text-[#6b655f] tabular-nums truncate">
+                            {formatRupiah(row.discount.finalPrice)}
+                            {' · '}★ {row.ratingSummary.ratingFormatted}
+                            {' · '}
                             <span className={row.stock <= 5 ? 'text-[#9a5b13] font-semibold' : ''}>
                               Stok {row.stock}
                             </span>
@@ -374,19 +433,19 @@ export function AdminSalesDashboard({
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-3 shrink-0">
+                      <div className="flex items-center gap-2.5 shrink-0">
                         <div className="text-right tabular-nums">
                           <p className="text-sm font-bold text-[#181514]">
                             {formatRupiah(row.orderRevenue)}
                           </p>
                           <p className="text-[11px] text-[#6b655f]">
-                            {row.orderUnits} unit order · {row.catalogSold} total terjual
+                            {row.orderUnits} order · {row.catalogSold} terjual
                           </p>
                         </div>
                         <button
                           type="button"
                           onClick={() => onEditProduct(row.product)}
-                          className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-lg border border-[#e4e0d8] hover:border-[#5c2b35] text-[#5b554f] hover:text-[#5c2b35] cursor-pointer"
+                          className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg border border-[#e4e0d8] hover:border-[#5c2b35] text-[#5b554f] hover:text-[#5c2b35] cursor-pointer transition-colors"
                           aria-label={`Edit ${row.product.name}`}
                         >
                           <Edit3 className="w-3.5 h-3.5" />
@@ -394,7 +453,7 @@ export function AdminSalesDashboard({
                       </div>
                     </div>
 
-                    <div className="w-full h-1.5 bg-[#f3f1ed] rounded-full overflow-hidden">
+                    <div className="w-full h-1 bg-[#f3f1ed] rounded-full overflow-hidden">
                       <div
                         className="h-full bg-[#5c2b35] rounded-full transition-all duration-300"
                         style={{ width: `${barWidth}%` }}
@@ -407,62 +466,66 @@ export function AdminSalesDashboard({
           )}
         </div>
 
-        <div className="lg:col-span-4 space-y-4">
-          <div className="bg-white border border-[#e4e0d8] rounded-2xl p-4 sm:p-5 space-y-4">
-            <h4 className="font-serif text-lg font-semibold text-[#181514]">
-              Status Pesanan
-            </h4>
+        <div className="lg:col-span-5 space-y-4">
+          <div className="bg-white border border-[#e4e0d8] rounded-2xl p-5 sm:p-6 space-y-3">
+            <div className="flex items-center justify-between pb-3 border-b border-[#efece5]">
+              <h3 className="font-serif text-xl font-semibold text-[#181514]">
+                Alur Pesanan
+              </h3>
+              {onOpenOrdersFilter && (
+                <button
+                  type="button"
+                  onClick={() => onOpenOrdersFilter('all')}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#5c2b35] hover:underline cursor-pointer"
+                >
+                  <span>Kelola</span>
+                  <ArrowUpRight className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
 
-            <div className="space-y-3">
-              {summary.statusCounts.map((item) => {
-                const totalAll = Math.max(1, filteredOrders.length);
-                const pct = Math.round((item.count / totalAll) * 100);
-                return (
-                  <div key={item.status} className="space-y-1">
-                    <div className="flex items-center justify-between text-xs tabular-nums">
-                      <span className="font-medium text-[#3f3a36]">{item.status}</span>
-                      <span className="text-[#6b655f]">
-                        <strong className="text-[#181514]">{item.count}</strong> · {formatRupiah(item.revenue)}
-                      </span>
-                    </div>
-                    <div className="w-full h-1.5 bg-[#f3f1ed] rounded-full overflow-hidden">
-                      <div
-                        className={`h-full rounded-full ${
-                          item.status === 'Dibatalkan'
-                            ? 'bg-[#c46a6a]'
-                            : item.status === 'Selesai'
-                              ? 'bg-[#35634f]'
-                              : 'bg-[#8f6c43]'
-                        }`}
-                        style={{ width: `${item.count > 0 ? Math.max(6, pct) : 0}%` }}
-                      />
-                    </div>
-                  </div>
-                );
-              })}
+            <div className="divide-y divide-[#f3f0ea]">
+              {pipelineRows.map((row) => (
+                <button
+                  key={row.filter}
+                  type="button"
+                  onClick={() => onOpenOrdersFilter?.(row.filter)}
+                  className="w-full py-2.5 flex items-center justify-between gap-2 text-left hover:bg-[#fafaf8] -mx-2 px-2 rounded-lg transition-colors cursor-pointer"
+                >
+                  <span className="inline-flex items-center gap-2 text-xs font-medium text-[#3f3a36]">
+                    {row.filter === 'cancel_requests' && row.count > 0 && (
+                      <AlertCircle className="w-3.5 h-3.5 text-[#9f2f2f] shrink-0" />
+                    )}
+                    <span>{row.label}</span>
+                  </span>
+                  <span className={`text-sm font-bold tabular-nums ${row.tone}`}>
+                    {row.count}
+                  </span>
+                </button>
+              ))}
             </div>
           </div>
 
-          <div className="bg-white border border-[#e4e0d8] rounded-2xl p-4 sm:p-5 space-y-3">
-            <h4 className="font-serif text-lg font-semibold text-[#181514]">
-              Metode Pembayaran
-            </h4>
-            <div className="divide-y divide-[#efece5] text-xs tabular-nums">
+          <div className="bg-white border border-[#e4e0d8] rounded-2xl p-5 sm:p-6 space-y-3">
+            <h3 className="font-serif text-xl font-semibold text-[#181514] pb-3 border-b border-[#efece5]">
+              Channel Pembayaran
+            </h3>
+            <div className="divide-y divide-[#f3f0ea] text-xs tabular-nums">
               <div className="py-2.5 flex items-center justify-between gap-2">
                 <div>
                   <p className="font-semibold text-[#181514]">Midtrans Online</p>
-                  <p className="text-[#6b655f]">{summary.midtransCount} transaksi valid</p>
+                  <p className="text-[#6b655f]">{summary.midtransCount} pesanan valid</p>
                 </div>
-                <span className="font-bold text-[#181514]">
+                <span className="text-sm font-bold text-[#181514]">
                   {formatRupiah(summary.midtransRevenue)}
                 </span>
               </div>
               <div className="py-2.5 flex items-center justify-between gap-2">
                 <div>
                   <p className="font-semibold text-[#181514]">DANA Manual / WA</p>
-                  <p className="text-[#6b655f]">{summary.danaCount} transaksi valid</p>
+                  <p className="text-[#6b655f]">{summary.danaCount} pesanan valid</p>
                 </div>
-                <span className="font-bold text-[#181514]">
+                <span className="text-sm font-bold text-[#181514]">
                   {formatRupiah(summary.danaRevenue)}
                 </span>
               </div>

@@ -271,6 +271,28 @@ export function OrdersPage({
   const handleSubmitCancelRequest = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!cancelModalOrder) return;
+    if (!user || !user.emailVerified) {
+      onShowToast('Masuk dengan akun Google terverifikasi untuk mengajukan pembatalan.');
+      return;
+    }
+
+    const liveOrder = orders.find((o) => o.id === cancelModalOrder.id) ?? cancelModalOrder;
+    const isEligibleStatus =
+      liveOrder.status === 'Menunggu pembayaran' ||
+      liveOrder.status === 'Menunggu konfirmasi' ||
+      liveOrder.status === 'Diproses';
+
+    if (!isEligibleStatus) {
+      setCancelModalOrder(null);
+      onShowToast('Pesanan ini sudah diproses kirim/selesai dan tidak dapat dibatalkan.');
+      return;
+    }
+
+    if (liveOrder.cancelStatus && liveOrder.cancelStatus !== 'none') {
+      setCancelModalOrder(null);
+      onShowToast('Pengajuan pembatalan untuk pesanan ini sudah pernah diproses.');
+      return;
+    }
 
     const cleanReason = sanitizeText(cancelReasonDraft, LIMITS.MAX_CANCEL_REASON_LENGTH);
     if (cleanReason.length < 5) {
@@ -280,7 +302,7 @@ export function OrdersPage({
 
     setSubmittingCancel(true);
     try {
-      await updateDoc(doc(db, 'orders', cancelModalOrder.id), {
+      await updateDoc(doc(db, 'orders', liveOrder.id), {
         cancelStatus: 'requested',
         cancelReason: cleanReason,
         cancelRequestedAt: new Date().toISOString(),
@@ -291,9 +313,17 @@ export function OrdersPage({
       onShowToast('Pengajuan pembatalan dikirim ke Admin untuk dikonfirmasi.');
     } catch (error) {
       console.error('Gagal mengajukan pembatalan pesanan:', error);
-      onShowToast(
-        'Gagal mengirim pengajuan pembatalan. Pastikan aturan Firestore terbaru sudah aktif.',
-      );
+      const code =
+        typeof error === 'object' && error !== null && 'code' in error
+          ? String((error as { code?: unknown }).code ?? '')
+          : '';
+      if (code === 'permission-denied') {
+        onShowToast(
+          'Pengajuan ditolak sistem: status pesanan kemungkinan telah berubah atau sesi perlu dimuat ulang.',
+        );
+      } else {
+        onShowToast('Gagal mengirim pengajuan pembatalan. Coba lagi beberapa saat.');
+      }
     } finally {
       setSubmittingCancel(false);
     }
@@ -670,6 +700,8 @@ export function OrdersPage({
                   order.paymentStatus === 'paid' || order.status === 'Diproses';
                 const isCancelRequested = order.cancelStatus === 'requested';
                 const isCancelRejected = order.cancelStatus === 'rejected';
+                const hasCancelDecision =
+                  isCancelRequested || isCancelRejected || order.cancelStatus === 'approved';
                 const canSendDanaWa =
                   isDana &&
                   order.status !== 'Dibatalkan' &&
@@ -679,8 +711,7 @@ export function OrdersPage({
                   (order.status === 'Menunggu pembayaran' ||
                     order.status === 'Menunggu konfirmasi' ||
                     order.status === 'Diproses') &&
-                  !isCancelRequested &&
-                  order.cancelStatus !== 'approved';
+                  !hasCancelDecision;
                 const isBusy = busyOrderId === order.id;
                 const statusInfo = getStatusPresentation(order);
                 const StatusIcon = statusInfo.Icon;

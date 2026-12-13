@@ -318,20 +318,61 @@ service cloud.firestore {
         && incoming().customerEmail == existing().customerEmail
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
+        && !(existing().status in ['Selesai', 'Dibatalkan'])
         && (
-          // Action: Admin updates fulfillment status, Midtrans payment state, or confirms/rejects cancellation
-          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
-            'status',
-            'paymentStatus',
-            'midtransOrderId',
-            'midtransTransactionId',
-            'midtransPaymentType',
-            'paidAt',
-            'cancelStatus',
-            'cancelAdminNote',
-            'cancelResolvedAt',
-            'updatedAt'
-          ])) ||
+          // Action: Admin resolves pending cancellation request (one-time decision)
+          (isAdmin()
+            && existing().status in ['Menunggu pembayaran', 'Menunggu konfirmasi', 'Diproses']
+            && existing().cancelStatus == 'requested'
+            && (
+              (incoming().status == 'Dibatalkan'
+                && incoming().cancelStatus == 'approved'
+                && incoming().paymentStatus in ['cancelled', 'refunded']
+                && incoming().cancelAdminNote is string
+                && incoming().cancelAdminNote.size() <= 300
+                && incoming().cancelResolvedAt is string
+                && incoming().cancelResolvedAt.size() >= 10
+                && incoming().cancelResolvedAt.size() <= 64
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'status',
+                  'paymentStatus',
+                  'cancelStatus',
+                  'cancelAdminNote',
+                  'cancelResolvedAt',
+                  'updatedAt'
+                ])) ||
+              (incoming().status == existing().status
+                && incoming().cancelStatus == 'rejected'
+                && incoming().cancelAdminNote is string
+                && incoming().cancelAdminNote.size() <= 300
+                && incoming().cancelResolvedAt is string
+                && incoming().cancelResolvedAt.size() >= 10
+                && incoming().cancelResolvedAt.size() <= 64
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'cancelStatus',
+                  'cancelAdminNote',
+                  'cancelResolvedAt',
+                  'updatedAt'
+                ]))
+            )) ||
+          // Action: Admin advances order along linear workflow (one-time per stage) or syncs Midtrans
+          (isAdmin()
+            && (!('cancelStatus' in existing()) || existing().cancelStatus != 'requested')
+            && (
+              (existing().status == 'Menunggu pembayaran' && incoming().status in ['Menunggu pembayaran', 'Diproses', 'Dibatalkan']) ||
+              (existing().status == 'Menunggu konfirmasi' && incoming().status in ['Diproses', 'Dibatalkan']) ||
+              (existing().status == 'Diproses' && incoming().status in ['Dikirim', 'Dibatalkan']) ||
+              (existing().status == 'Dikirim' && incoming().status == 'Selesai')
+            )
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status',
+              'paymentStatus',
+              'midtransOrderId',
+              'midtransTransactionId',
+              'midtransPaymentType',
+              'paidAt',
+              'updatedAt'
+            ])) ||
           // Action: Customer attaches Midtrans Snap token for unpaid order
           (existing().status == 'Menunggu pembayaran'
             && existing().customerUid == request.auth.uid
@@ -356,10 +397,10 @@ service cloud.firestore {
               'paidAt',
               'updatedAt'
             ])) ||
-          // Action: Customer requests order cancellation with mandatory reason (requires admin confirmation)
+          // Action: Customer requests order cancellation once with mandatory reason (requires admin confirmation)
           (existing().status in ['Menunggu pembayaran', 'Menunggu konfirmasi', 'Diproses']
             && existing().customerUid == request.auth.uid
-            && (!('cancelStatus' in existing()) || existing().cancelStatus in ['none', 'rejected'])
+            && (!('cancelStatus' in existing()) || existing().cancelStatus == 'none')
             && incoming().status == existing().status
             && incoming().cancelStatus == 'requested'
             && incoming().cancelReason is string
