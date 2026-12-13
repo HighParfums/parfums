@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import { addDoc, collection, doc, serverTimestamp, updateDoc } from 'firebase/firestore';
 import { useAuth } from '../context/AuthContext';
-import { db } from '../firebase';
+import { db, handleFirestoreError, OperationType } from '../firebase';
 import {
   ADMIN_WHATSAPP_NUMBER,
   buildDanaWhatsAppMessage,
@@ -175,7 +175,11 @@ export function CartCheckoutDrawer({
     try {
       await updateDoc(doc(db, 'orders', orderId), payload);
     } catch (error) {
-      console.error(`Gagal memperbarui pesanan orders/${orderId}:`, error);
+      try {
+        handleFirestoreError(error, OperationType.UPDATE, `orders/${orderId}`);
+      } catch {
+        // Structured error already logged by handleFirestoreError
+      }
     }
   };
 
@@ -361,13 +365,20 @@ export function CartCheckoutDrawer({
 
     const boundedItems: OrderItem[] = items.slice(0, LIMITS.MAX_ORDER_ITEMS).map((entry) => ({
       productId: entry.product.id,
-      name: sanitizeText(entry.product.name, LIMITS.MAX_NAME_LENGTH),
-      price: Number(entry.product.price),
+      name: sanitizeText(entry.product.name, LIMITS.MAX_NAME_LENGTH) || 'Parfum',
+      price: Math.max(0, Math.round(Number(entry.product.price) || 0)),
       quantity: Math.max(1, Math.min(100, Math.floor(entry.quantity))),
     }));
 
+    const orderSubtotal = boundedItems.reduce(
+      (sum, item) => sum + item.price * item.quantity,
+      0,
+    );
+    const orderShipping = Math.max(0, Math.round(selectedCourier.cost));
+    const orderTotal = orderSubtotal + orderShipping;
+
     const courierLabel = sanitizeText(
-      `${selectedCourier.label} — ${formatRupiah(selectedCourier.cost)}`,
+      `${selectedCourier.label} — ${formatRupiah(orderShipping)}`,
       LIMITS.MAX_COURIER_LENGTH,
     );
 
@@ -384,9 +395,9 @@ export function CartCheckoutDrawer({
       courier: courierLabel,
       payment,
       items: boundedItems,
-      subtotal,
-      shipping,
-      total,
+      subtotal: orderSubtotal,
+      shipping: orderShipping,
+      total: orderTotal,
       status: initialStatus,
       paymentStatus: 'unpaid',
       createdAt: serverTimestamp(),
@@ -400,8 +411,20 @@ export function CartCheckoutDrawer({
         const docRef = await addDoc(collection(db, 'orders'), orderPayload);
         docId = docRef.id;
       } catch (error) {
-        console.error('Gagal membuat pesanan:', error);
-        onShowToast('Gagal mencatat pesanan ke Firestore. Periksa koneksi dan coba lagi.');
+        try {
+          handleFirestoreError(error, OperationType.CREATE, 'orders');
+        } catch {
+          // Structured error already logged by handleFirestoreError
+        }
+        const code =
+          typeof error === 'object' && error !== null && 'code' in error
+            ? String((error as { code?: unknown }).code ?? '')
+            : '';
+        onShowToast(
+          code === 'permission-denied'
+            ? 'Izin Firestore ditolak saat mencatat pesanan. Pastikan aturan Firestore sudah aktif dan akun Google Anda terverifikasi.'
+            : `Gagal mencatat pesanan ke Firestore${code ? ` (${code})` : ''}. Periksa koneksi dan coba lagi.`,
+        );
         return;
       }
 
@@ -424,15 +447,15 @@ export function CartCheckoutDrawer({
         address: cleanAddress,
         courier: courierLabel,
         items: boundedItems,
-        subtotal,
-        shipping,
-        total,
+        subtotal: orderSubtotal,
+        shipping: orderShipping,
+        total: orderTotal,
       };
       const isDana = payment === DANA_PAYMENT_METHOD;
 
       const baseReceipt: ConfirmedReceiptState = {
         orderId: docId,
-        total,
+        total: orderTotal,
         courier: courierLabel,
         payment,
         email: user.email,
