@@ -438,3 +438,73 @@ export function getProductRatingSummary(
   };
 }
 
+export const UNPAID_ORDER_TTL_MS = 24 * 60 * 60 * 1000;
+
+export function getOrderCreatedAtMs(order: Pick<Order, 'createdAt'>): number | null {
+  const raw = order.createdAt as
+    | { seconds?: number; nanoseconds?: number; toMillis?: () => number }
+    | Date
+    | number
+    | string
+    | null
+    | undefined;
+  if (!raw) return null;
+  if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
+  if (raw instanceof Date) {
+    const ms = raw.getTime();
+    return Number.isFinite(ms) ? ms : null;
+  }
+  if (typeof raw === 'string') {
+    const parsed = Date.parse(raw);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  if (typeof raw === 'object') {
+    if (typeof raw.toMillis === 'function') {
+      const ms = raw.toMillis();
+      return Number.isFinite(ms) ? ms : null;
+    }
+    if (typeof raw.seconds === 'number' && Number.isFinite(raw.seconds)) {
+      const ns = typeof raw.nanoseconds === 'number' ? raw.nanoseconds : 0;
+      return raw.seconds * 1000 + Math.floor(ns / 1_000_000);
+    }
+  }
+  return null;
+}
+
+export function isOrderUnpaidAwaitingPayment(
+  order: Pick<Order, 'status' | 'paymentStatus'>,
+): boolean {
+  return order.status === 'Menunggu pembayaran' && order.paymentStatus !== 'paid';
+}
+
+export function getUnpaidOrderRemainingMs(
+  order: Pick<Order, 'status' | 'paymentStatus' | 'createdAt'>,
+  nowMs = Date.now(),
+): number | null {
+  if (!isOrderUnpaidAwaitingPayment(order)) return null;
+  const createdMs = getOrderCreatedAtMs(order);
+  if (createdMs === null) return UNPAID_ORDER_TTL_MS;
+  return Math.max(0, createdMs + UNPAID_ORDER_TTL_MS - nowMs);
+}
+
+export function isUnpaidOrderExpired(
+  order: Pick<Order, 'status' | 'paymentStatus' | 'createdAt'>,
+  nowMs = Date.now(),
+): boolean {
+  if (!isOrderUnpaidAwaitingPayment(order)) return false;
+  const createdMs = getOrderCreatedAtMs(order);
+  if (createdMs === null) return false;
+  return nowMs - createdMs >= UNPAID_ORDER_TTL_MS;
+}
+
+export function formatUnpaidCountdown(remainingMs: number): string {
+  const totalMinutes = Math.max(0, Math.floor(remainingMs / 60_000));
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  if (hours <= 0) {
+    return `${Math.max(1, minutes)} menit`;
+  }
+  return minutes > 0 ? `${hours} jam ${minutes} menit` : `${hours} jam`;
+}
+
+

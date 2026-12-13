@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -42,10 +42,14 @@ import {
   DANA_PAYMENT_METHOD,
   formatPaymentStatusLabel,
   formatRupiah,
+  formatUnpaidCountdown,
   getProductAudience,
   getProductDiscountInfo,
   getProductRatingSummary,
   getProductStock,
+  getUnpaidOrderRemainingMs,
+  isOrderUnpaidAwaitingPayment,
+  isUnpaidOrderExpired,
   LIMITS,
   MIDTRANS_PAYMENT_METHOD,
   sanitizeText,
@@ -116,11 +120,7 @@ function getNextWorkflowAction(order: Order): {
 } | null {
   switch (order.status) {
     case 'Menunggu pembayaran':
-      return {
-        nextStatus: 'Diproses',
-        buttonLabel: 'Konfirmasi Bayar & Proses',
-        marksPaid: true,
-      };
+      return null;
     case 'Menunggu konfirmasi':
       return {
         nextStatus: 'Diproses',
@@ -187,12 +187,15 @@ export function AdminPanel({
   const [seeding, setSeeding] = useState(false);
   const [syncingOrderId, setSyncingOrderId] = useState<string | null>(null);
   const [confirmingOrderId, setConfirmingOrderId] = useState<string | null>(null);
+  const [confirmDeleteOrderId, setConfirmDeleteOrderId] = useState<string | null>(null);
+  const [deletingOrderId, setDeletingOrderId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [confirmDeleteReviewKey, setConfirmDeleteReviewKey] = useState<string | null>(null);
   const [catalogSearch, setCatalogSearch] = useState('');
   const [reviewProductFilter, setReviewProductFilter] = useState<string>('all');
   const [adminOrders, setAdminOrders] = useState<Order[]>([]);
   const [ordersLoaded, setOrdersLoaded] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [orderFilter, setOrderFilter] = useState<AdminOrderQuickFilter>('all');
   const [orderSearch, setOrderSearch] = useState('');
   const [paymentFilter, setPaymentFilter] = useState<PaymentFilter>('all');
@@ -202,6 +205,7 @@ export function AdminPanel({
   const [resetCatalogChecked, setResetCatalogChecked] = useState(false);
   const [confirmingReset, setConfirmingReset] = useState(false);
   const [resettingData, setResettingData] = useState(false);
+  const deletingExpiredIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     if (!isAdmin) {
@@ -235,6 +239,73 @@ export function AdminPanel({
     return unsubscribe;
   }, [isAdmin]);
 
+  const restoreOrderStock = useCallback(
+    (order: Order) => {
+      (order.items ?? []).forEach((item) => {
+        const prod = products.find((p) => p.id === item.productId);
+        const currentStock = prod ? getProductStock(prod, stockMap) : stockMap[item.productId];
+        if (typeof currentStock === 'number') {
+          const restored = Math.max(0, currentStock + Math.max(1, Math.floor(item.quantity || 1)));
+          onUpdateStock(item.productId, restored);
+          if (firestoreProductIds.has(item.productId)) {
+            void updateDoc(doc(db, 'products', item.productId), {
+              stock: restored,
+              updatedAt: serverTimestamp(),
+            }).catch(() => {
+              // Best-effort stock restoration
+            });
+          }
+        }
+      });
+    },
+    [products, stockMap, onUpdateStock, firestoreProductIds],
+  );
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    const timer = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, [isAdmin]);
+
+  useEffect(() => {
+    if (!isAdmin || !ordersLoaded || adminOrders.length === 0) return;
+
+    const expiredOrders = adminOrders.filter(
+      (order) =>
+        isUnpaidOrderExpired(order, nowMs) &&
+        !deletingExpiredIdsRef.current.has(order.id),
+    );
+    if (expiredOrders.length === 0) return;
+
+    expiredOrders.forEach((order) => deletingExpiredIdsRef.current.add(order.id));
+
+    void (async () => {
+      let deletedCount = 0;
+      for (const order of expiredOrders) {
+        try {
+          await deleteDoc(doc(db, 'orders', order.id));
+          restoreOrderStock(order);
+          deletedCount += 1;
+        } catch (error) {
+          console.warn(`Gagal menghapus otomatis pesanan ${order.id}:`, error);
+          deletingExpiredIdsRef.current.delete(order.id);
+        }
+      }
+      if (deletedCount > 0) {
+        onShowToast(
+          `${deletedCount} pesanan belum dibayar melewati batas 24 jam dan dihapus otomatis.`,
+        );
+      }
+    })();
+  }, [isAdmin, ordersLoaded, adminOrders, nowMs, restoreOrderStock, onShowToast]);
+
+  const visibleAdminOrders = useMemo(
+    () => adminOrders.filter((order) => !isUnpaidOrderExpired(order, nowMs)),
+    [adminOrders, nowMs],
+  );
+
   const filteredCatalog = useMemo(() => {
     const q = catalogSearch.trim().toLowerCase();
     if (!q) return products;
@@ -258,19 +329,19 @@ export function AdminPanel({
 
   const orderFilterCounts = useMemo(() => {
     return {
-      all: adminOrders.length,
-      awaiting_action: adminOrders.filter(
+      all: visibleAdminOrders.length,
+      awaiting_action: visibleAdminOrders.filter(
         (o) => o.status === 'Menunggu pembayaran' || o.status === 'Menunggu konfirmasi',
       ).length,
-      Diproses: adminOrders.filter((o) => o.status === 'Diproses').length,
-      Dikirim: adminOrders.filter((o) => o.status === 'Dikirim').length,
-      Selesai: adminOrders.filter((o) => o.status === 'Selesai').length,
+      Diproses: visibleAdminOrders.filter((o) => o.status === 'Diproses').length,
+      Dikirim: visibleAdminOrders.filter((o) => o.status === 'Dikirim').length,
+      Selesai: visibleAdminOrders.filter((o) => o.status === 'Selesai').length,
     };
-  }, [adminOrders]);
+  }, [visibleAdminOrders]);
 
   const filteredAdminOrders = useMemo(() => {
     const q = orderSearch.trim().toLowerCase();
-    return adminOrders.filter((order) => {
+    return visibleAdminOrders.filter((order) => {
       if (orderFilter === 'awaiting_action') {
         if (order.status !== 'Menunggu pembayaran' && order.status !== 'Menunggu konfirmasi') {
           return false;
@@ -292,28 +363,9 @@ export function AdminPanel({
         .toLowerCase()
         .includes(q);
     });
-  }, [adminOrders, orderFilter, orderSearch, paymentFilter]);
+  }, [visibleAdminOrders, orderFilter, orderSearch, paymentFilter]);
 
   if (!isAdmin) return null;
-
-  const restoreOrderStock = (order: Order) => {
-    (order.items ?? []).forEach((item) => {
-      const prod = products.find((p) => p.id === item.productId);
-      const currentStock = prod ? getProductStock(prod, stockMap) : stockMap[item.productId];
-      if (typeof currentStock === 'number') {
-        const restored = Math.max(0, currentStock + Math.max(1, Math.floor(item.quantity || 1)));
-        onUpdateStock(item.productId, restored);
-        if (firestoreProductIds.has(item.productId)) {
-          void updateDoc(doc(db, 'products', item.productId), {
-            stock: restored,
-            updatedAt: serverTimestamp(),
-          }).catch(() => {
-            // Best-effort stock restoration
-          });
-        }
-      }
-    });
-  };
 
   const handleOpenOrdersWithFilter = (filter: AdminOrderQuickFilter) => {
     setOrderFilter(filter);
@@ -405,6 +457,10 @@ export function AdminPanel({
   };
 
   const handleAdvanceOrderWorkflow = async (order: Order) => {
+    if (isOrderUnpaidAwaitingPayment(order)) {
+      onShowToast('Pesanan belum dibayar tidak boleh dilanjutkan proses.');
+      return;
+    }
     const action = getNextWorkflowAction(order);
     if (!action || confirmingOrderId === order.id) return;
 
@@ -425,6 +481,24 @@ export function AdminPanel({
       onShowToast('Konfirmasi gagal: periksa status pesanan terbaru.');
     } finally {
       setConfirmingOrderId(null);
+    }
+  };
+
+  const handleDeleteOrder = async (order: Order) => {
+    if (deletingOrderId === order.id) return;
+    setDeletingOrderId(order.id);
+    try {
+      await deleteDoc(doc(db, 'orders', order.id));
+      restoreOrderStock(order);
+      setConfirmDeleteOrderId(null);
+      onShowToast(
+        `Pesanan #${order.id.slice(0, 8).toUpperCase()} dihapus dan stok dikembalikan.`,
+      );
+    } catch (error) {
+      console.error('Gagal menghapus pesanan:', error);
+      onShowToast('Gagal menghapus pesanan.');
+    } finally {
+      setDeletingOrderId(null);
     }
   };
 
@@ -651,7 +725,7 @@ export function AdminPanel({
     { id: 'all', label: 'Semua', count: orderFilterCounts.all },
     {
       id: 'awaiting_action',
-      label: 'Menunggu Konfirmasi',
+      label: 'Belum Bayar / Konfirmasi',
       count: orderFilterCounts.awaiting_action,
     },
     { id: 'Diproses', label: 'Diproses', count: orderFilterCounts.Diproses },
@@ -707,7 +781,7 @@ export function AdminPanel({
             }`}
           >
             <PackageCheck className="w-3.5 h-3.5 text-[#8f6c43]" />
-            <span>Pesanan ({adminOrders.length})</span>
+            <span>Pesanan ({visibleAdminOrders.length})</span>
           </button>
 
           <button
@@ -755,7 +829,7 @@ export function AdminPanel({
         <div className="space-y-5">
           <AdminSalesDashboard
             products={products}
-            orders={adminOrders}
+            orders={visibleAdminOrders}
             ordersLoaded={ordersLoaded}
             stockMap={stockMap}
             photoMap={photoMap}
@@ -804,7 +878,7 @@ export function AdminPanel({
                   />
                 </div>
                 <p className="text-[11px] text-[#6b655f] leading-relaxed">
-                  Hapus seluruh riwayat pesanan ({adminOrders.length}) dan reset angka terjual ke 0.
+                  Hapus seluruh riwayat pesanan ({visibleAdminOrders.length}) dan reset angka terjual ke 0.
                 </p>
               </label>
 
@@ -1319,11 +1393,18 @@ export function AdminPanel({
                   order.status === 'Diproses' ||
                   order.status === 'Dikirim' ||
                   order.status === 'Selesai';
+                const isUnpaidOrder = isOrderUnpaidAwaitingPayment(order);
+                const remainingUnpaidMs = getUnpaidOrderRemainingMs(order, nowMs);
                 const isTerminal =
                   order.status === 'Selesai' || order.status === 'Dibatalkan';
                 const stepIndex = getWorkflowStepIndex(order.status);
                 const nextAction = getNextWorkflowAction(order);
                 const isConfirming = confirmingOrderId === order.id;
+                const isDeletingOrder = deletingOrderId === order.id;
+                const canDeleteOrder =
+                  isUnpaidOrder ||
+                  order.status === 'Menunggu konfirmasi' ||
+                  order.status === 'Dibatalkan';
 
                 return (
                   <article
@@ -1460,22 +1541,23 @@ export function AdminPanel({
                       )}
 
                       <div className="pt-2 border-t border-[#efece5] flex flex-wrap items-center justify-between gap-2.5">
-                        {isTerminal ? (
-                          <div className="inline-flex items-center gap-1.5 text-xs font-medium text-[#6b655f]">
-                            <Lock className="w-3.5 h-3.5" />
-                            <span>
-                              {order.status === 'Selesai'
-                                ? 'Pesanan selesai dan terkonfirmasi final.'
-                                : 'Status pesanan kedaluwarsa / tidak selesai.'}
-                            </span>
-                          </div>
-                        ) : (
-                          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto sm:ml-auto justify-end">
-                            {order.payment === MIDTRANS_PAYMENT_METHOD &&
-                              order.status === 'Menunggu pembayaran' && (
+                        {isUnpaidOrder ? (
+                          <>
+                            <div className="inline-flex flex-wrap items-center gap-1.5 text-xs font-medium text-[#9f2f2f]">
+                              <Lock className="w-3.5 h-3.5 shrink-0" />
+                              <span>
+                                Belum dibayar — tidak boleh dilanjutkan proses
+                                {remainingUnpaidMs !== null
+                                  ? ` · Terhapus otomatis dalam ${formatUnpaidCountdown(remainingUnpaidMs)}`
+                                  : ''}
+                              </span>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto sm:ml-auto justify-end">
+                              {order.payment === MIDTRANS_PAYMENT_METHOD && (
                                 <button
                                   type="button"
-                                  disabled={syncingOrderId === order.id || isConfirming}
+                                  disabled={syncingOrderId === order.id || isDeletingOrder}
                                   onClick={() => void handleSyncMidtransOrder(order)}
                                   className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#5c2b35] bg-[#f4ecee] hover:bg-[#ebd9de] rounded-xl cursor-pointer disabled:opacity-50"
                                 >
@@ -1486,10 +1568,126 @@ export function AdminPanel({
                                 </button>
                               )}
 
+                              {confirmDeleteOrderId === order.id ? (
+                                <div className="inline-flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    disabled={isDeletingOrder}
+                                    onClick={() => void handleDeleteOrder(order)}
+                                    className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#9f2f2f] hover:bg-[#7d2222] text-white text-xs font-semibold rounded-xl cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                    <span>{isDeletingOrder ? 'Menghapus...' : 'Ya, Hapus'}</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isDeletingOrder}
+                                    onClick={() => setConfirmDeleteOrderId(null)}
+                                    className="min-h-[40px] px-3 py-2 bg-[#f3f1ed] hover:bg-[#e8e4dc] text-[#3f3a36] text-xs font-semibold rounded-xl cursor-pointer disabled:opacity-50"
+                                  >
+                                    Batal
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={isDeletingOrder}
+                                  onClick={() => setConfirmDeleteOrderId(order.id)}
+                                  className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 bg-[#9f2f2f] hover:bg-[#7d2222] text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                  <span>Hapus</span>
+                                </button>
+                              )}
+                            </div>
+                          </>
+                        ) : isTerminal ? (
+                          <>
+                            <div className="inline-flex items-center gap-1.5 text-xs font-medium text-[#6b655f]">
+                              <Lock className="w-3.5 h-3.5" />
+                              <span>
+                                {order.status === 'Selesai'
+                                  ? 'Pesanan selesai dan terkonfirmasi final.'
+                                  : 'Status pesanan kedaluwarsa / tidak selesai.'}
+                              </span>
+                            </div>
+
+                            {canDeleteOrder && (
+                              <div className="flex items-center gap-2 ml-auto">
+                                {confirmDeleteOrderId === order.id ? (
+                                  <div className="inline-flex items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      disabled={isDeletingOrder}
+                                      onClick={() => void handleDeleteOrder(order)}
+                                      className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#9f2f2f] hover:bg-[#7d2222] text-white text-xs font-semibold rounded-xl cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                      <span>{isDeletingOrder ? 'Menghapus...' : 'Ya, Hapus'}</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={isDeletingOrder}
+                                      onClick={() => setConfirmDeleteOrderId(null)}
+                                      className="min-h-[40px] px-3 py-2 bg-[#f3f1ed] hover:bg-[#e8e4dc] text-[#3f3a36] text-xs font-semibold rounded-xl cursor-pointer disabled:opacity-50"
+                                    >
+                                      Batal
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    disabled={isDeletingOrder}
+                                    onClick={() => setConfirmDeleteOrderId(order.id)}
+                                    className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#fbefee] hover:bg-[#f6dfdd] text-[#9f2f2f] text-xs font-semibold rounded-xl transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                    <span>Hapus</span>
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                          </>
+                        ) : (
+                          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto sm:ml-auto justify-end">
+                            {canDeleteOrder && (
+                              confirmDeleteOrderId === order.id ? (
+                                <div className="inline-flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    disabled={isDeletingOrder || isConfirming}
+                                    onClick={() => void handleDeleteOrder(order)}
+                                    className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#9f2f2f] hover:bg-[#7d2222] text-white text-xs font-semibold rounded-xl cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                    <span>{isDeletingOrder ? 'Menghapus...' : 'Ya, Hapus'}</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isDeletingOrder}
+                                    onClick={() => setConfirmDeleteOrderId(null)}
+                                    className="min-h-[40px] px-3 py-2 bg-[#f3f1ed] hover:bg-[#e8e4dc] text-[#3f3a36] text-xs font-semibold rounded-xl cursor-pointer disabled:opacity-50"
+                                  >
+                                    Batal
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={isDeletingOrder || isConfirming}
+                                  onClick={() => setConfirmDeleteOrderId(order.id)}
+                                  className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#fbefee] hover:bg-[#f6dfdd] text-[#9f2f2f] text-xs font-semibold rounded-xl transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                  <span>Hapus</span>
+                                </button>
+                              )
+                            )}
+
                             {nextAction && (
                               <button
                                 type="button"
-                                disabled={isConfirming}
+                                disabled={isConfirming || isDeletingOrder}
                                 onClick={() => void handleAdvanceOrderWorkflow(order)}
                                 className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 bg-[#181514] hover:bg-[#5c2b35] text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
                               >

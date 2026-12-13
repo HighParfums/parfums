@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import {
   collection,
+  deleteDoc,
   doc,
   limit,
   onSnapshot,
@@ -30,6 +31,10 @@ import {
   DANA_PAYMENT_METHOD,
   formatPaymentStatusLabel,
   formatRupiah,
+  formatUnpaidCountdown,
+  getUnpaidOrderRemainingMs,
+  isOrderUnpaidAwaitingPayment,
+  isUnpaidOrderExpired,
   LIMITS,
   MIDTRANS_PAYMENT_METHOD,
   sanitizeText,
@@ -144,6 +149,7 @@ export function OrdersPage({
 
   const [orders, setOrders] = useState<Order[]>([]);
   const [loadingOrders, setLoadingOrders] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [activeFilter, setActiveFilter] = useState<OrderFilterTab>('all');
   const [busyOrderId, setBusyOrderId] = useState<string | null>(null);
   const [sandboxModalOrder, setSandboxModalOrder] = useState<{
@@ -154,6 +160,7 @@ export function OrdersPage({
     customerName: string;
     notice?: string;
   } | null>(null);
+  const deletingExpiredIdsRef = useRef<Set<string>>(new Set());
 
   const productById = useMemo(() => {
     const map = new Map<string, Product>();
@@ -197,6 +204,34 @@ export function OrdersPage({
     return unsubscribe;
   }, [authReady, user?.uid]);
 
+  useEffect(() => {
+    if (!authReady || !user?.uid) return;
+    const timer = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, [authReady, user?.uid]);
+
+  useEffect(() => {
+    if (!authReady || !user?.uid || orders.length === 0) return;
+    const expiredOrders = orders.filter(
+      (order) =>
+        isUnpaidOrderExpired(order, nowMs) &&
+        !deletingExpiredIdsRef.current.has(order.id),
+    );
+    if (expiredOrders.length === 0) return;
+
+    expiredOrders.forEach((order) => deletingExpiredIdsRef.current.add(order.id));
+    void Promise.allSettled(
+      expiredOrders.map((order) => deleteDoc(doc(db, 'orders', order.id))),
+    );
+  }, [authReady, user?.uid, orders, nowMs]);
+
+  const visibleOrders = useMemo(
+    () => orders.filter((order) => !isUnpaidOrderExpired(order, nowMs)),
+    [orders, nowMs],
+  );
+
   const metrics = useMemo(() => {
     let activeCount = 0;
     let completedCount = 0;
@@ -205,7 +240,7 @@ export function OrdersPage({
     let shippedCount = 0;
     let cancelledCount = 0;
 
-    for (const order of orders) {
+    for (const order of visibleOrders) {
       if (order.status === 'Menunggu pembayaran') {
         unpaidCount += 1;
         activeCount += 1;
@@ -223,7 +258,7 @@ export function OrdersPage({
     }
 
     return {
-      total: orders.length,
+      total: visibleOrders.length,
       activeCount,
       completedCount,
       unpaidCount,
@@ -231,26 +266,26 @@ export function OrdersPage({
       shippedCount,
       cancelledCount,
     };
-  }, [orders]);
+  }, [visibleOrders]);
 
   const filteredOrders = useMemo(() => {
     switch (activeFilter) {
       case 'unpaid':
-        return orders.filter((o) => o.status === 'Menunggu pembayaran');
+        return visibleOrders.filter((o) => o.status === 'Menunggu pembayaran');
       case 'processing':
-        return orders.filter(
+        return visibleOrders.filter(
           (o) => o.status === 'Menunggu konfirmasi' || o.status === 'Diproses',
         );
       case 'shipped':
-        return orders.filter((o) => o.status === 'Dikirim');
+        return visibleOrders.filter((o) => o.status === 'Dikirim');
       case 'completed':
-        return orders.filter((o) => o.status === 'Selesai');
+        return visibleOrders.filter((o) => o.status === 'Selesai');
       case 'cancelled':
-        return orders.filter((o) => o.status === 'Dibatalkan');
+        return visibleOrders.filter((o) => o.status === 'Dibatalkan');
       default:
-        return orders;
+        return visibleOrders;
     }
-  }, [orders, activeFilter]);
+  }, [visibleOrders, activeFilter]);
 
   const handleSyncMidtransOrder = async (order: Order) => {
     if (!user) return;
@@ -582,7 +617,7 @@ export function OrdersPage({
             <div className="bg-white border border-[#e4e0d8] rounded-2xl p-10 text-center">
               <p className="text-xs text-[#6b655f]">Memuat daftar pesanan Anda...</p>
             </div>
-          ) : orders.length === 0 ? (
+          ) : visibleOrders.length === 0 ? (
             <div className="bg-white border border-[#e4e0d8] rounded-2xl p-8 sm:p-12 text-center space-y-4">
               <div className="w-12 h-12 rounded-2xl bg-[#f3f1ed] text-[#5c2b35] flex items-center justify-center mx-auto">
                 <Package className="w-5 h-5" />
@@ -621,6 +656,9 @@ export function OrdersPage({
                 const isMidtrans = order.payment === MIDTRANS_PAYMENT_METHOD;
                 const isDana = order.payment === DANA_PAYMENT_METHOD;
                 const isAwaitingPayment = order.status === 'Menunggu pembayaran';
+                const remainingUnpaidMs = isOrderUnpaidAwaitingPayment(order)
+                  ? getUnpaidOrderRemainingMs(order, nowMs)
+                  : null;
                 const canSendDanaWa =
                   isDana &&
                   order.status !== 'Dibatalkan' &&
@@ -701,6 +739,11 @@ export function OrdersPage({
                               ? ` (${order.midtransPaymentType.toUpperCase()})`
                               : ''}
                           </p>
+                          {remainingUnpaidMs !== null && (
+                            <p className="text-[#9b6b19] font-medium">
+                              Batas bayar: tersisa {formatUnpaidCountdown(remainingUnpaidMs)} (terhapus otomatis jika melewati 24 jam)
+                            </p>
+                          )}
                         </div>
 
                         <div className="sm:text-right">

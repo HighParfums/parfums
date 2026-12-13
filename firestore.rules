@@ -341,10 +341,16 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && !(existing().status in ['Selesai', 'Dibatalkan'])
         && (
-          // Action: Admin advances order along linear workflow (one-time per stage) or syncs Midtrans
+          // Action: Admin advances order along linear workflow (one-time per stage) or syncs verified Midtrans
           (isAdmin()
             && (
-              (existing().status == 'Menunggu pembayaran' && incoming().status in ['Menunggu pembayaran', 'Diproses', 'Dibatalkan']) ||
+              (existing().status == 'Menunggu pembayaran'
+                && incoming().status == 'Diproses'
+                && incoming().paymentStatus == 'paid'
+                && 'midtransTransactionId' in incoming()
+                && incoming().midtransTransactionId is string
+                && incoming().midtransTransactionId.size() > 0) ||
+              (existing().status == 'Menunggu pembayaran' && incoming().status in ['Menunggu pembayaran', 'Dibatalkan']) ||
               (existing().status == 'Menunggu konfirmasi' && incoming().status == 'Diproses') ||
               (existing().status == 'Diproses' && incoming().status == 'Dikirim') ||
               (existing().status == 'Dikirim' && incoming().status == 'Selesai')
@@ -383,7 +389,7 @@ service cloud.firestore {
               'updatedAt'
             ]))
         );
-      allow delete: if isAdmin() && isValidId(orderId);
+      allow delete: if (isAdmin() || (isVerifiedUser() && existing().customerUid == request.auth.uid && existing().status == 'Menunggu pembayaran' && (!('paymentStatus' in existing()) || existing().paymentStatus != 'paid'))) && isValidId(orderId);
     }
 
     match /heroSlides/{slideId} {

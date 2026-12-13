@@ -12,6 +12,7 @@ import {
   isAdminEmail,
   LIMITS,
   sanitizeText,
+  UNPAID_ORDER_TTL_MS,
   type OrderStatus,
   type PaymentStatus,
 } from './src/types.ts';
@@ -331,6 +332,17 @@ async function startServer() {
         if (order.customerUid !== authUser.uid && !authUser.isAdmin) {
           res.status(403).json({ error: 'Anda tidak memiliki akses ke pesanan ini.' });
           return;
+        }
+
+        if (order.status === 'Menunggu pembayaran' && order.paymentStatus !== 'paid') {
+          const createdAtMs =
+            typeof order.createdAt === 'string' ? Date.parse(order.createdAt) : NaN;
+          if (Number.isFinite(createdAtMs) && Date.now() - createdAtMs >= UNPAID_ORDER_TTL_MS) {
+            res.status(410).json({
+              error: 'Pesanan melewati batas waktu pembayaran 24 jam dan akan dihapus otomatis.',
+            });
+            return;
+          }
         }
 
         const rawItems = Array.isArray(order.items) ? order.items : [];
