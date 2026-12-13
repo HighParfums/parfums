@@ -32,9 +32,9 @@ npm run dev
 
 ## Penting: Aktifkan Domain GitHub di Firebase Auth
 Agar login Google berfungsi di website GitHub Pages:
-1. Buka **Firebase Console** → project `high-parfum` (atau project aktif di `firebase-applet-config.json`).
+1. Buka **Firebase Console** → project `spiritual-computing-7lhpf` (atau project aktif di `firebase-applet-config.json`).
 2. Masuk ke **Authentication → Settings → Authorized domains**.
-3. Klik **Add domain** dan pastikan `rendideveloper.github.io` (serta domain preview AI Studio bila diperlukan) sudah terdaftar.
+3. Klik **Add domain** dan pastikan `highparfums.github.io` (serta domain preview AI Studio bila diperlukan) sudah terdaftar.
 
 ## Deploy Firestore Rules (Opsional via CLI)
 ```bash

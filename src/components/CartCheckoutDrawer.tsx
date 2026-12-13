@@ -414,7 +414,7 @@ export function CartCheckoutDrawer({
       }
 
       try {
-        const cfg = midtransConfig ?? (await fetchMidtransConfig());
+        const cfg = midtransConfig?.configured ? midtransConfig : await fetchMidtransConfig();
         setMidtransConfig(cfg);
 
         if (!cfg.configured) {
@@ -483,7 +483,7 @@ export function CartCheckoutDrawer({
     if (!confirmedReceipt || !user) return;
     setSyncingPayment(true);
     try {
-      const cfg = midtransConfig ?? (await fetchMidtransConfig());
+      const cfg = midtransConfig?.configured ? midtransConfig : await fetchMidtransConfig();
       setMidtransConfig(cfg);
 
       if (!cfg.configured) {
@@ -555,7 +555,7 @@ export function CartCheckoutDrawer({
     if (!confirmedReceipt || !user) return;
     setSyncingPayment(true);
     try {
-      const cfg = midtransConfig ?? (await fetchMidtransConfig());
+      const cfg = midtransConfig?.configured ? midtransConfig : await fetchMidtransConfig();
       setMidtransConfig(cfg);
       if (!cfg.configured) {
         onShowToast('Backend Midtrans belum terhubung. Setel VITE_MIDTRANS_API_URL ke URL backend Vercel Anda.');

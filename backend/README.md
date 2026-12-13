@@ -22,6 +22,6 @@ Folder `backend/` ini berisi backend serverless Node.js siap deploy (misalnya ke
    - `MIDTRANS_IS_PRODUCTION` (`false` untuk Sandbox, `true` untuk Production)
    - `FIREBASE_PROJECT_ID` (`spiritual-computing-7lhpf`)
    - `FIREBASE_DATABASE_ID` (`ai-studio-parfums-07c389a1-271e-4a33-a4c4-972ded749b56`)
-   - `ALLOWED_ORIGINS` (contoh: `https://rendideveloper.github.io,http://localhost:3000`)
+   - `ALLOWED_ORIGINS` (contoh: `https://highparfums.github.io,http://localhost:3000`)
 5. Klik **Deploy**.
 6. Jika frontend di-host di GitHub Pages, setel variable `VITE_MIDTRANS_API_URL` ke URL deployment Vercel Anda (misalnya `https://high-parfums-backend.vercel.app`) saat build frontend.

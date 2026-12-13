@@ -31,6 +31,8 @@ jobs:
         run: npm install --legacy-peer-deps --no-audit --no-fund
 
       - name: Build production bundle
+        env:
+          VITE_MIDTRANS_API_URL: ${{ vars.VITE_MIDTRANS_API_URL || secrets.VITE_MIDTRANS_API_URL }}
         run: npm run build
 
       - name: Prepare GitHub Pages static output
