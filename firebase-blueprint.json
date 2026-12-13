@@ -120,6 +120,17 @@
           "type": "number",
           "description": "Optional original price before discount in IDR"
         },
+        "sizePrices": {
+          "type": "object",
+          "description": "Optional per-ml selling prices in IDR for 1ml, 2ml, 3ml, 5ml, and 10ml",
+          "properties": {
+            "1ml": { "type": "number" },
+            "2ml": { "type": "number" },
+            "3ml": { "type": "number" },
+            "5ml": { "type": "number" },
+            "10ml": { "type": "number" }
+          }
+        },
         "rating": {
           "type": "number",
           "description": "Average rating from 0 to 5"
@@ -292,7 +303,7 @@
         },
         "items": {
           "type": "array",
-          "description": "Line items in the order"
+          "description": "Line items in the order with optional ml size (1ml, 2ml, 3ml, 5ml, 10ml)"
         },
         "subtotal": {
           "type": "number",

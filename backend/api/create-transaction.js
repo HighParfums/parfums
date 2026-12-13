@@ -8,6 +8,8 @@ import {
   getMidtransSettings,
   isValidFirestoreId,
   MAX_ORDER_ITEMS,
+  PARFUM_SIZES,
+  resolveProductUnitPrice,
   runCors,
   sanitizeText,
   STARTER_PRODUCT_CATALOG,
@@ -104,16 +106,20 @@ export default async function handler(req, res) {
         return;
       }
 
-      const unitPrice = Math.round(Number(productDoc.price));
+      const rawSize = typeof rawItem.size === 'string' && PARFUM_SIZES.includes(rawItem.size)
+        ? rawItem.size
+        : '';
+      const unitPrice = resolveProductUnitPrice(productDoc, rawSize);
       if (!Number.isFinite(unitPrice) || unitPrice < 0) {
         res.status(400).json({ error: `Harga produk ${productId} tidak valid.` });
         return;
       }
 
-      const itemName = sanitizeText(String(productDoc.name || rawItem.name || 'Parfum'), 50);
+      const baseName = String(productDoc.name || rawItem.name || 'Parfum');
+      const itemName = sanitizeText(`${baseName}${rawSize ? ` (${rawSize})` : ''}`, 50);
       computedSubtotal += unitPrice * quantity;
       verifiedItemDetails.push({
-        id: productId.slice(0, 50),
+        id: `${productId}${rawSize ? `-${rawSize}` : ''}`.slice(0, 50),
         name: itemName,
         price: unitPrice,
         quantity,

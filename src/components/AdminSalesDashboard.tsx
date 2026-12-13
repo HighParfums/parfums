@@ -10,6 +10,7 @@ import {
 import {
   formatRupiah,
   getProductDiscountInfo,
+  getProductPriceRange,
   getProductRatingSummary,
   getProductStock,
   MIDTRANS_PAYMENT_METHOD,
@@ -173,12 +174,14 @@ export function AdminSalesDashboard({
     const rows = products.map((product) => {
       const orderStat = orderStatsByProduct[product.id] ?? { units: 0, revenue: 0 };
       const discount = getProductDiscountInfo(product);
+      const priceRange = getProductPriceRange(product);
       const stock = getProductStock(product, stockMap);
       const ratingSummary = getProductRatingSummary(product, reviewsByProduct[product.id] ?? []);
       return {
         product,
         activeImage: photoMap[product.id] ?? product.image,
         discount,
+        priceRange,
         stock,
         ratingSummary,
         orderUnits: orderStat.units,
@@ -407,7 +410,9 @@ export function AdminSalesDashboard({
                             {row.product.name}
                           </p>
                           <p className="text-xs text-[#6b655f] tabular-nums truncate">
-                            {formatRupiah(row.discount.finalPrice)}
+                            {row.priceRange.hasRange
+                              ? `${formatRupiah(row.priceRange.minPrice)} – ${formatRupiah(row.priceRange.maxPrice)}`
+                              : formatRupiah(row.discount.finalPrice)}
                             {' · '}★ {row.ratingSummary.ratingFormatted}
                             {' · '}
                             <span className={row.stock <= 5 ? 'text-[#9a5b13] font-semibold' : ''}>

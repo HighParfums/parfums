@@ -9,12 +9,15 @@ import { getAuth as getAdminAuth } from 'firebase-admin/auth';
 import { STARTER_PRODUCTS } from './src/data/starterProducts.ts';
 import {
   COURIER_OPTIONS,
+  getProductPriceForSize,
   isAdminEmail,
+  isValidParfumSize,
   LIMITS,
   sanitizeText,
   UNPAID_ORDER_TTL_MS,
   type OrderStatus,
   type PaymentStatus,
+  type Product,
 } from './src/types.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -453,6 +456,7 @@ async function startServer() {
               productDoc = {
                 name: starter.name,
                 price: starter.price,
+                sizePrices: starter.sizePrices,
               };
             }
           }
@@ -462,16 +466,38 @@ async function startServer() {
             return;
           }
 
-          const unitPrice = Math.round(Number(productDoc.price));
+          if (item.size !== undefined && item.size !== null && item.size !== '' && !isValidParfumSize(item.size)) {
+            res.status(400).json({ error: `Ukuran produk ${productId} tidak valid.` });
+            return;
+          }
+
+          const rawSize = isValidParfumSize(item.size) ? item.size : undefined;
+          const unitPrice = rawSize
+            ? Math.round(
+                getProductPriceForSize(
+                  {
+                    price: Number(productDoc.price ?? 0),
+                    sizePrices: productDoc.sizePrices as Product['sizePrices'],
+                  },
+                  rawSize,
+                ),
+              )
+            : Math.round(Number(productDoc.price));
+
           if (!Number.isFinite(unitPrice) || unitPrice < 0) {
             res.status(400).json({ error: `Harga produk ${productId} tidak valid.` });
             return;
           }
 
-          const itemName = sanitizeText(String(productDoc.name || item.name || 'Parfum'), 50);
+          const baseName = String(productDoc.name || item.name || 'Parfum');
+          const itemName = sanitizeText(
+            rawSize ? `${baseName} (${rawSize})` : baseName,
+            50,
+          );
+          const itemId = rawSize ? `${productId}-${rawSize}` : productId;
           computedSubtotal += unitPrice * quantity;
           verifiedItemDetails.push({
-            id: productId.slice(0, 50),
+            id: itemId.slice(0, 50),
             name: itemName,
             price: unitPrice,
             quantity,

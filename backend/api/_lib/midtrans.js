@@ -11,15 +11,85 @@ export const COURIER_OPTIONS = [
   { id: 'anteraja', label: 'AnterAja', cost: 18000 },
 ];
 
+export const PARFUM_SIZES = ['1ml', '2ml', '3ml', '5ml', '10ml'];
+
+const DEFAULT_SIZE_PRICE_RATIOS = {
+  '1ml': 0.14,
+  '2ml': 0.25,
+  '3ml': 0.36,
+  '5ml': 0.55,
+  '10ml': 1,
+};
+
+function roundToNearest500(amount) {
+  const safe = Math.max(0, Number(amount || 0));
+  if (safe === 0) return 0;
+  return Math.max(1000, Math.round(safe / 500) * 500);
+}
+
+export function resolveProductUnitPrice(productDoc, rawSize) {
+  const basePrice = Math.round(Number(productDoc?.price ?? 0));
+  if (typeof rawSize !== 'string' || !PARFUM_SIZES.includes(rawSize)) {
+    return basePrice;
+  }
+
+  const sizePrices = productDoc?.sizePrices;
+  if (
+    sizePrices &&
+    typeof sizePrices === 'object' &&
+    typeof sizePrices[rawSize] === 'number' &&
+    Number.isFinite(sizePrices[rawSize]) &&
+    sizePrices[rawSize] >= 0
+  ) {
+    return Math.round(Number(sizePrices[rawSize]));
+  }
+
+  if (basePrice <= 0) return 0;
+  if (rawSize === '10ml') return basePrice;
+  return roundToNearest500(basePrice * DEFAULT_SIZE_PRICE_RATIOS[rawSize]);
+}
+
 export const STARTER_PRODUCT_CATALOG = {
-  'velvet-rose': { name: 'Velvet Rose', price: 189000 },
-  'noir-intense': { name: 'Noir Intense', price: 225000 },
-  'blooming-muse': { name: 'Blooming Muse', price: 149000 },
-  'oud-prestige': { name: 'Oud Prestige', price: 279000 },
-  'pure-serenity': { name: 'Pure Serenity', price: 169000 },
-  'amber-dusk': { name: 'Amber Dusk', price: 199000 },
-  'citrus-blanc': { name: 'Citrus Blanc', price: 135000 },
-  'midnight-bloom': { name: 'Midnight Bloom', price: 215000 },
+  'velvet-rose': {
+    name: 'Velvet Rose',
+    price: 189000,
+    sizePrices: { '1ml': 26500, '2ml': 47500, '3ml': 68000, '5ml': 104000, '10ml': 189000 },
+  },
+  'noir-intense': {
+    name: 'Noir Intense',
+    price: 225000,
+    sizePrices: { '1ml': 31500, '2ml': 56500, '3ml': 81000, '5ml': 124000, '10ml': 225000 },
+  },
+  'blooming-muse': {
+    name: 'Blooming Muse',
+    price: 149000,
+    sizePrices: { '1ml': 21000, '2ml': 37500, '3ml': 53500, '5ml': 82000, '10ml': 149000 },
+  },
+  'oud-prestige': {
+    name: 'Oud Prestige',
+    price: 279000,
+    sizePrices: { '1ml': 39000, '2ml': 70000, '3ml': 100500, '5ml': 153500, '10ml': 279000 },
+  },
+  'pure-serenity': {
+    name: 'Pure Serenity',
+    price: 169000,
+    sizePrices: { '1ml': 23500, '2ml': 42500, '3ml': 61000, '5ml': 93000, '10ml': 169000 },
+  },
+  'amber-dusk': {
+    name: 'Amber Dusk',
+    price: 199000,
+    sizePrices: { '1ml': 28000, '2ml': 50000, '3ml': 71500, '5ml': 109500, '10ml': 199000 },
+  },
+  'citrus-blanc': {
+    name: 'Citrus Blanc',
+    price: 135000,
+    sizePrices: { '1ml': 19000, '2ml': 34000, '3ml': 48500, '5ml': 74500, '10ml': 135000 },
+  },
+  'midnight-bloom': {
+    name: 'Midnight Bloom',
+    price: 215000,
+    sizePrices: { '1ml': 30000, '2ml': 54000, '3ml': 77500, '5ml': 118500, '10ml': 215000 },
+  },
 };
 
 export function cleanEnv(value = '') {

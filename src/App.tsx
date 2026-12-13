@@ -64,16 +64,45 @@ import {
 import { db } from './firebase';
 import { useRealtimeReviews } from './hooks/useRealtimeReviews';
 import {
+  DEFAULT_PARFUM_SIZE,
+  getProductPriceRange,
   getProductRatingSummary,
   getProductStock,
   LIMITS,
   matchesCategoryFilter,
+  normalizeParfumSize,
   sanitizeText,
   type HeroSlide,
   type OrderItem,
+  type ParfumSize,
   type Product,
   type SortOption,
 } from './types';
+
+function makeCartKey(productId: string, size: ParfumSize): string {
+  return `${productId}::${size}`;
+}
+
+function parseCartKey(key: string): { productId: string; size: ParfumSize } {
+  const idx = key.lastIndexOf('::');
+  if (idx === -1) {
+    return { productId: key, size: DEFAULT_PARFUM_SIZE };
+  }
+  return {
+    productId: key.slice(0, idx),
+    size: normalizeParfumSize(key.slice(idx + 2)),
+  };
+}
+
+function getCartTotalQtyForProduct(cart: Record<string, number>, productId: string): number {
+  let total = 0;
+  for (const [key, qty] of Object.entries(cart)) {
+    if (parseCartKey(key).productId === productId) {
+      total += Math.max(0, qty);
+    }
+  }
+  return total;
+}
 
 const CATEGORY_FILTERS = [
   'Semua',
@@ -415,6 +444,7 @@ function Storefront() {
                       ...baseDoc,
                       stock: Math.max(0, Math.floor(item.stock ?? 15)),
                       originalPrice: Number(item.originalPrice ?? 0),
+                      ...(item.sizePrices ? { sizePrices: item.sizePrices } : {}),
                     }
                   : baseDoc,
               );
@@ -532,6 +562,7 @@ function Storefront() {
         ...p,
         price: priceOverride?.price ?? p.price,
         originalPrice: priceOverride?.originalPrice ?? p.originalPrice,
+        sizePrices: priceOverride?.sizePrices ?? p.sizePrices,
         rating: ratingOverride?.rating ?? p.rating,
         reviews: ratingOverride?.reviews ?? p.reviews,
         image: photoOverrides[p.id] ?? p.image,
@@ -546,6 +577,7 @@ function Storefront() {
         ...p,
         price: priceOverride?.price ?? p.price,
         originalPrice: priceOverride?.originalPrice ?? p.originalPrice,
+        sizePrices: priceOverride?.sizePrices ?? p.sizePrices ?? existing?.sizePrices,
         rating: ratingOverride?.rating ?? p.rating,
         reviews: ratingOverride?.reviews ?? p.reviews,
         image: photoOverrides[p.id] ?? p.image ?? existing?.image ?? '',
@@ -586,18 +618,32 @@ function Storefront() {
       });
     }
     if (sortOption === 'price-low') {
-      return [...list].sort((a, b) => a.price - b.price);
+      return [...list].sort(
+        (a, b) => getProductPriceRange(a).minPrice - getProductPriceRange(b).minPrice,
+      );
     }
     if (sortOption === 'price-high') {
-      return [...list].sort((a, b) => b.price - a.price);
+      return [...list].sort(
+        (a, b) => getProductPriceRange(b).minPrice - getProductPriceRange(a).minPrice,
+      );
     }
     return list;
   }, [catalogProducts, searchQuery, categoryFilter, sortOption, favoriteIds, reviewsByProduct]);
 
   const cartEntries: CartEntry[] = useMemo(() => {
-    return catalogProducts
-      .filter((p) => (cart[p.id] ?? 0) > 0)
-      .map((p) => ({ product: p, quantity: cart[p.id] }));
+    const productById = new Map<string, Product>();
+    catalogProducts.forEach((p) => productById.set(p.id, p));
+
+    const entries: CartEntry[] = [];
+    for (const [key, qty] of Object.entries(cart)) {
+      if (qty <= 0) continue;
+      const { productId, size } = parseCartKey(key);
+      const product = productById.get(productId);
+      if (product) {
+        entries.push({ product, size, quantity: qty });
+      }
+    }
+    return entries;
   }, [catalogProducts, cart]);
 
   const cartCount = useMemo(
@@ -701,6 +747,7 @@ function Storefront() {
       category: input.category,
       price: input.price,
       originalPrice: input.originalPrice,
+      sizePrices: input.sizePrices,
       stock: input.stock,
       sold: input.sold,
       tag: input.tag,
@@ -760,42 +807,59 @@ function Storefront() {
     [navigateTo],
   );
 
-  const handleAddToCart = (product: Product, quantity = 1) => {
+  const handleAddToCart = (
+    product: Product,
+    quantity = 1,
+    size: ParfumSize = DEFAULT_PARFUM_SIZE,
+  ) => {
     const availableStock = getProductStock(product, stockOverrides);
     if (availableStock <= 0) {
       showToast(`Maaf, stok ${product.name} sedang habis (0) sehingga tidak dapat dipesan.`);
       return;
     }
 
-    const currentQty = cart[product.id] ?? 0;
-    if (currentQty >= availableStock) {
+    const totalForProduct = getCartTotalQtyForProduct(cart, product.id);
+    if (totalForProduct >= availableStock) {
       showToast(`Jumlah di keranjang sudah mencapai batas stok (${availableStock} botol).`);
       return;
     }
 
-    const safeQty = Math.max(1, Math.min(availableStock, Math.floor(quantity)));
-    const nextQty = Math.min(availableStock, currentQty + safeQty);
+    const remainingStock = availableStock - totalForProduct;
+    const safeAddQty = Math.max(1, Math.min(remainingStock, Math.floor(quantity)));
+    const cartKey = makeCartKey(product.id, size);
+    const currentSizeQty = cart[cartKey] ?? 0;
+
     setCart((prev) => ({
       ...prev,
-      [product.id]: nextQty,
+      [cartKey]: currentSizeQty + safeAddQty,
     }));
-    showToast(`${product.name} (${nextQty - currentQty}) ditambahkan ke keranjang belanja.`);
+    showToast(`${product.name} ${size} (${safeAddQty}) ditambahkan ke keranjang belanja.`);
   };
 
-  const handleOrderNow = (product: Product, quantity = 1) => {
+  const handleOrderNow = (
+    product: Product,
+    quantity = 1,
+    size: ParfumSize = DEFAULT_PARFUM_SIZE,
+  ) => {
     const availableStock = getProductStock(product, stockOverrides);
     if (availableStock <= 0) {
       showToast(`Maaf, stok ${product.name} sedang habis (0) sehingga tidak dapat dipesan.`);
       return;
     }
 
-    const currentQty = cart[product.id] ?? 0;
-    const safeQty = Math.max(1, Math.min(availableStock, Math.floor(quantity)));
-    const nextQty = Math.min(availableStock, currentQty + safeQty);
-    setCart((prev) => ({
-      ...prev,
-      [product.id]: nextQty,
-    }));
+    const totalForProduct = getCartTotalQtyForProduct(cart, product.id);
+    const remainingStock = Math.max(0, availableStock - totalForProduct);
+    const safeAddQty = Math.max(0, Math.min(remainingStock, Math.floor(quantity)));
+    const cartKey = makeCartKey(product.id, size);
+
+    if (safeAddQty > 0) {
+      setCart((prev) => ({
+        ...prev,
+        [cartKey]: (prev[cartKey] ?? 0) + safeAddQty,
+      }));
+    } else if ((cart[cartKey] ?? 0) === 0) {
+      showToast(`Jumlah di keranjang sudah mencapai batas stok (${availableStock} botol).`);
+    }
     setSelectedProduct(null);
     setCartOpen(true);
   };
@@ -839,29 +903,39 @@ function Storefront() {
     }
   };
 
-  const handleUpdateQty = (productId: string, delta: number) => {
+  const handleUpdateQty = (productId: string, size: ParfumSize, delta: number) => {
     const product = catalogProducts.find((p) => p.id === productId);
     const availableStock = product ? getProductStock(product, stockOverrides) : 99;
+    const cartKey = makeCartKey(productId, size);
 
     setCart((prev) => {
-      const nextQty = (prev[productId] ?? 0) + delta;
-      if (nextQty <= 0) {
+      const currentSizeQty = prev[cartKey] ?? 0;
+      const nextSizeQty = currentSizeQty + delta;
+      if (nextSizeQty <= 0) {
         const copy = { ...prev };
-        delete copy[productId];
+        delete copy[cartKey];
         return copy;
       }
-      if (delta > 0 && nextQty > availableStock) {
+      const totalOthers = getCartTotalQtyForProduct(prev, productId) - currentSizeQty;
+      if (delta > 0 && totalOthers + nextSizeQty > availableStock) {
         showToast(`Stok tersisa hanya ${availableStock} botol.`);
-        return { ...prev, [productId]: Math.max(1, availableStock) };
+        const clamped = Math.max(0, availableStock - totalOthers);
+        if (clamped <= 0) {
+          const copy = { ...prev };
+          delete copy[cartKey];
+          return copy;
+        }
+        return { ...prev, [cartKey]: clamped };
       }
-      return { ...prev, [productId]: nextQty };
+      return { ...prev, [cartKey]: nextSizeQty };
     });
   };
 
-  const handleRemoveItem = (productId: string) => {
+  const handleRemoveItem = (productId: string, size: ParfumSize) => {
+    const cartKey = makeCartKey(productId, size);
     setCart((prev) => {
       const copy = { ...prev };
-      delete copy[productId];
+      delete copy[cartKey];
       return copy;
     });
   };

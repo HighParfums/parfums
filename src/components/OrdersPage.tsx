@@ -629,9 +629,16 @@ export function OrdersPage({
                                 />
                               </div>
                               <div className="flex-1 min-w-0">
-                                <p className="font-serif text-base font-semibold text-[#181514] truncate">
-                                  {item.name}
-                                </p>
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <p className="font-serif text-base font-semibold text-[#181514] truncate">
+                                    {item.name}
+                                  </p>
+                                  {item.size && (
+                                    <span className="px-1.5 py-0.5 text-[10px] font-semibold bg-[#f3f1ed] border border-[#e4e0d8] text-[#5c2b35] rounded shrink-0">
+                                      {item.size}
+                                    </span>
+                                  )}
+                                </div>
                                 <p className="text-xs text-[#6b655f] tabular-nums mt-0.5">
                                   {item.quantity} × {formatRupiah(item.price)}
                                 </p>

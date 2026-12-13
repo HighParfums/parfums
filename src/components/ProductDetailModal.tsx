@@ -24,12 +24,16 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { db } from '../firebase';
 import {
+  DEFAULT_PARFUM_SIZE,
   formatRupiah,
   getProductAudience,
   getProductDiscountInfo,
   getProductRatingSummary,
+  getProductSizePrices,
   LIMITS,
+  PARFUM_SIZES,
   sanitizeText,
+  type ParfumSize,
   type Product,
   type ProductReview,
 } from '../types';
@@ -123,8 +127,8 @@ interface ProductDetailModalProps {
   isFavorite: boolean;
   favoriteBusy: boolean;
   onClose: () => void;
-  onAddToCart: (product: Product, quantity: number) => void;
-  onOrderNow: (product: Product, quantity: number) => void;
+  onAddToCart: (product: Product, quantity: number, size: ParfumSize) => void;
+  onOrderNow: (product: Product, quantity: number, size: ParfumSize) => void;
   onToggleFavorite: (product: Product) => Promise<void> | void;
   onShowToast: (message: string) => void;
 }
@@ -141,6 +145,7 @@ export function ProductDetailModal({
   onShowToast,
 }: ProductDetailModalProps) {
   const { user, profile, isAdmin, loginWithGoogle } = useAuth();
+  const [selectedSize, setSelectedSize] = useState<ParfumSize>(DEFAULT_PARFUM_SIZE);
   const [qty, setQty] = useState(1);
   const [reviews, setReviews] = useState<ProductReview[]>([]);
   const [loadingReviews, setLoadingReviews] = useState(false);
@@ -160,6 +165,7 @@ export function ProductDetailModal({
 
   useEffect(() => {
     if (!product) return;
+    setSelectedSize(DEFAULT_PARFUM_SIZE);
     setQty(1);
     setRatingInput(5);
     setCommentInput('');
@@ -212,7 +218,8 @@ export function ProductDetailModal({
   if (!product) return null;
 
   const audience = getProductAudience(product);
-  const discount = getProductDiscountInfo(product);
+  const sizePrices = getProductSizePrices(product);
+  const discount = getProductDiscountInfo(product, selectedSize);
   const isOutOfStock = stock <= 0;
   const maxOrderQty = Math.max(1, stock);
 
@@ -470,7 +477,46 @@ export function ProductDetailModal({
               </div>
 
               <div className="bg-white border border-[#e4e0d8] rounded-2xl p-4 space-y-4">
-                <div className="flex items-center justify-between gap-4">
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-semibold text-[#5b554f]">
+                      Pilih Ukuran (ml)
+                    </span>
+                    <span className="font-semibold text-[#5c2b35]">
+                      Terpilih: {selectedSize} · {formatRupiah(discount.finalPrice)}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-5 gap-1.5 sm:gap-2">
+                    {PARFUM_SIZES.map((sizeOption) => {
+                      const isSelected = selectedSize === sizeOption;
+                      const optionPrice = sizePrices[sizeOption];
+                      return (
+                        <button
+                          key={sizeOption}
+                          type="button"
+                          onClick={() => setSelectedSize(sizeOption)}
+                          className={`min-h-[52px] px-1.5 py-2 rounded-xl border text-center transition-colors cursor-pointer flex flex-col items-center justify-center gap-0.5 ${
+                            isSelected
+                              ? 'bg-[#181514] border-[#181514] text-white shadow-xs'
+                              : 'bg-[#fafaf8] border-[#ded9cf] text-[#181514] hover:border-[#5c2b35]'
+                          }`}
+                          aria-pressed={isSelected}
+                        >
+                          <span className="text-xs font-bold leading-tight">{sizeOption}</span>
+                          <span
+                            className={`text-[10px] tabular-nums leading-tight ${
+                              isSelected ? 'text-[#e8d9c4]' : 'text-[#6b655f]'
+                            }`}
+                          >
+                            {formatRupiah(optionPrice)}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-4 pt-2 border-t border-[#efece5]">
                   <span className="text-xs font-semibold text-[#5b554f]">
                     Jumlah (Qty) {isOutOfStock ? '· Stok 0' : `· Maks. ${stock}`}
                   </span>
@@ -502,7 +548,7 @@ export function ProductDetailModal({
 
                 <div className="flex items-center justify-between gap-2 text-xs pt-2 border-t border-[#efece5]">
                   <span className="text-[#6b655f]">
-                    Subtotal ({isOutOfStock ? 0 : qty} item)
+                    Subtotal ({isOutOfStock ? 0 : qty} × {selectedSize})
                   </span>
                   <div className="flex items-baseline gap-2">
                     {discount.hasDiscount && discount.originalPrice !== null && !isOutOfStock && (
@@ -526,20 +572,20 @@ export function ProductDetailModal({
                   <button
                     type="button"
                     disabled={isOutOfStock}
-                    onClick={() => onAddToCart(product, qty)}
+                    onClick={() => onAddToCart(product, qty, selectedSize)}
                     className="min-h-[46px] inline-flex items-center justify-center gap-2 px-4 py-3 bg-[#fafaf8] border border-[#181514] text-[#181514] hover:bg-[#f3f1ed] text-xs font-semibold rounded-xl transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                   >
                     <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
-                    <span>{isOutOfStock ? 'Stok Habis' : 'Tambah ke Keranjang'}</span>
+                    <span>{isOutOfStock ? 'Stok Habis' : `Keranjang (${selectedSize})`}</span>
                   </button>
 
                   <button
                     type="button"
                     disabled={isOutOfStock}
-                    onClick={() => onOrderNow(product, qty)}
+                    onClick={() => onOrderNow(product, qty, selectedSize)}
                     className="min-h-[46px] inline-flex items-center justify-center gap-2 px-4 py-3 bg-[#181514] hover:bg-[#5c2b35] text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                   >
-                    <span>{isOutOfStock ? 'Tidak Dapat Dipesan' : 'Pesan Sekarang'}</span>
+                    <span>{isOutOfStock ? 'Tidak Dapat Dipesan' : `Pesan ${selectedSize}`}</span>
                   </button>
                 </div>
               </div>

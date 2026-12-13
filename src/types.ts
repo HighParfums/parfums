@@ -70,12 +70,63 @@ export type OrderStatus = (typeof ORDER_STATUSES)[number];
 
 export type SortOption = 'default' | 'sold' | 'rating' | 'price-low' | 'price-high';
 
+export const PARFUM_SIZES = ['1ml', '2ml', '3ml', '5ml', '10ml'] as const;
+
+export type ParfumSize = (typeof PARFUM_SIZES)[number];
+
+export type ProductSizePrices = Record<ParfumSize, number>;
+
+export const DEFAULT_PARFUM_SIZE: ParfumSize = '5ml';
+
+const DEFAULT_SIZE_PRICE_RATIOS: Record<ParfumSize, number> = {
+  '1ml': 0.14,
+  '2ml': 0.25,
+  '3ml': 0.36,
+  '5ml': 0.55,
+  '10ml': 1,
+};
+
+export function isValidParfumSize(value: unknown): value is ParfumSize {
+  return typeof value === 'string' && (PARFUM_SIZES as readonly string[]).includes(value);
+}
+
+export function normalizeParfumSize(value: unknown): ParfumSize {
+  return isValidParfumSize(value) ? value : DEFAULT_PARFUM_SIZE;
+}
+
+export function roundToNearest500(amount: number): number {
+  const safe = Math.max(0, Number(amount || 0));
+  if (safe === 0) return 0;
+  return Math.max(1000, Math.round(safe / 500) * 500);
+}
+
+export function buildDefaultSizePricesFromBase(base10mlPrice: number): ProductSizePrices {
+  const safeBase = Math.max(0, Math.round(Number(base10mlPrice || 0)));
+  if (safeBase === 0) {
+    return {
+      '1ml': 0,
+      '2ml': 0,
+      '3ml': 0,
+      '5ml': 0,
+      '10ml': 0,
+    };
+  }
+  return {
+    '1ml': roundToNearest500(safeBase * DEFAULT_SIZE_PRICE_RATIOS['1ml']),
+    '2ml': roundToNearest500(safeBase * DEFAULT_SIZE_PRICE_RATIOS['2ml']),
+    '3ml': roundToNearest500(safeBase * DEFAULT_SIZE_PRICE_RATIOS['3ml']),
+    '5ml': roundToNearest500(safeBase * DEFAULT_SIZE_PRICE_RATIOS['5ml']),
+    '10ml': safeBase,
+  };
+}
+
 export interface Product {
   id: string;
   name: string;
   category: string;
   price: number;
   originalPrice?: number;
+  sizePrices?: Partial<Record<ParfumSize, number>>;
   rating: number;
   reviews: number;
   sold: number;
@@ -141,6 +192,7 @@ export interface OrderItem {
   name: string;
   price: number;
   quantity: number;
+  size?: ParfumSize;
 }
 
 export interface Order {
@@ -236,7 +288,7 @@ export interface DanaWhatsAppOrderInput {
   phone: string;
   address: string;
   courier: string;
-  items: Array<{ name: string; price: number; quantity: number }>;
+  items: Array<{ name: string; price: number; quantity: number; size?: ParfumSize }>;
   subtotal: number;
   shipping: number;
   total: number;
@@ -246,7 +298,7 @@ export function buildDanaWhatsAppMessage(order: DanaWhatsAppOrderInput): string 
   const itemLines = order.items
     .map(
       (item, index) =>
-        `${index + 1}. ${item.name} × ${item.quantity} = ${formatRupiah(item.price * item.quantity)}`,
+        `${index + 1}. ${item.name}${item.size ? ` (${item.size})` : ''} × ${item.quantity} = ${formatRupiah(item.price * item.quantity)}`,
     )
     .join('\n');
 
@@ -356,6 +408,59 @@ export function getProductStock(
   return 15;
 }
 
+export function getProductSizePrices(
+  product: Pick<Product, 'price' | 'sizePrices'>,
+): ProductSizePrices {
+  const defaults = buildDefaultSizePricesFromBase(Number(product.price || 0));
+  const rawMap = product.sizePrices;
+  return {
+    '1ml':
+      typeof rawMap?.['1ml'] === 'number' && Number.isFinite(rawMap['1ml']) && rawMap['1ml'] >= 0
+        ? Math.round(rawMap['1ml'])
+        : defaults['1ml'],
+    '2ml':
+      typeof rawMap?.['2ml'] === 'number' && Number.isFinite(rawMap['2ml']) && rawMap['2ml'] >= 0
+        ? Math.round(rawMap['2ml'])
+        : defaults['2ml'],
+    '3ml':
+      typeof rawMap?.['3ml'] === 'number' && Number.isFinite(rawMap['3ml']) && rawMap['3ml'] >= 0
+        ? Math.round(rawMap['3ml'])
+        : defaults['3ml'],
+    '5ml':
+      typeof rawMap?.['5ml'] === 'number' && Number.isFinite(rawMap['5ml']) && rawMap['5ml'] >= 0
+        ? Math.round(rawMap['5ml'])
+        : defaults['5ml'],
+    '10ml':
+      typeof rawMap?.['10ml'] === 'number' && Number.isFinite(rawMap['10ml']) && rawMap['10ml'] >= 0
+        ? Math.round(rawMap['10ml'])
+        : defaults['10ml'],
+  };
+}
+
+export function getProductPriceForSize(
+  product: Pick<Product, 'price' | 'sizePrices'>,
+  size?: ParfumSize,
+): number {
+  const resolvedSize = normalizeParfumSize(size);
+  const prices = getProductSizePrices(product);
+  return prices[resolvedSize];
+}
+
+export function getProductPriceRange(product: Pick<Product, 'price' | 'sizePrices'>): {
+  minPrice: number;
+  maxPrice: number;
+  hasRange: boolean;
+} {
+  const values = Object.values(getProductSizePrices(product));
+  const minPrice = Math.min(...values);
+  const maxPrice = Math.max(...values);
+  return {
+    minPrice,
+    maxPrice,
+    hasRange: minPrice !== maxPrice,
+  };
+}
+
 export interface ProductDiscountInfo {
   hasDiscount: boolean;
   finalPrice: number;
@@ -365,24 +470,34 @@ export interface ProductDiscountInfo {
 }
 
 export function getProductDiscountInfo(
-  product: Pick<Product, 'price' | 'originalPrice'>,
+  product: Pick<Product, 'price' | 'originalPrice' | 'sizePrices'>,
+  size?: ParfumSize,
 ): ProductDiscountInfo {
-  const finalPrice = Math.max(0, Number(product.price || 0));
+  const finalPrice = size
+    ? getProductPriceForSize(product, size)
+    : Math.max(0, Number(product.price || 0));
   const rawOriginal =
     typeof product.originalPrice === 'number' && Number.isFinite(product.originalPrice)
       ? Math.max(0, product.originalPrice)
       : 0;
+  const base10mlPrice = getProductPriceForSize(product, '10ml');
+  const effectiveOriginal =
+    rawOriginal > base10mlPrice && base10mlPrice > 0
+      ? size && size !== '10ml'
+        ? Math.round((rawOriginal * finalPrice) / base10mlPrice)
+        : rawOriginal
+      : 0;
 
-  if (rawOriginal > finalPrice) {
-    const savingsAmount = rawOriginal - finalPrice;
+  if (effectiveOriginal > finalPrice) {
+    const savingsAmount = effectiveOriginal - finalPrice;
     const discountPercent = Math.max(
       1,
-      Math.min(99, Math.round((savingsAmount / rawOriginal) * 100)),
+      Math.min(99, Math.round((savingsAmount / effectiveOriginal) * 100)),
     );
     return {
       hasDiscount: true,
       finalPrice,
-      originalPrice: rawOriginal,
+      originalPrice: effectiveOriginal,
       discountPercent,
       savingsAmount,
     };

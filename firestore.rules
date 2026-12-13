@@ -81,13 +81,30 @@ service cloud.firestore {
         && data.lastLoginAt is timestamp;
     }
 
+    function isValidSizePriceValue(sizePrices, sizeKey) {
+      return !(sizeKey in sizePrices) || (sizePrices[sizeKey] is number && sizePrices[sizeKey] >= 0 && sizePrices[sizeKey] <= 1000000000);
+    }
+
+    function isValidProductSizePrices(data) {
+      return !('sizePrices' in data) || (
+        data.sizePrices is map
+        && data.sizePrices.keys().hasOnly(['1ml', '2ml', '3ml', '5ml', '10ml'])
+        && isValidSizePriceValue(data.sizePrices, '1ml')
+        && isValidSizePriceValue(data.sizePrices, '2ml')
+        && isValidSizePriceValue(data.sizePrices, '3ml')
+        && isValidSizePriceValue(data.sizePrices, '5ml')
+        && isValidSizePriceValue(data.sizePrices, '10ml')
+      );
+    }
+
     function isValidProduct(data) {
       return data.keys().hasAll(['name', 'category', 'price', 'sold', 'rating', 'reviews', 'desc', 'image', 'tag', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['name', 'category', 'price', 'originalPrice', 'sold', 'rating', 'reviews', 'desc', 'image', 'tag', 'stock', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'category', 'price', 'originalPrice', 'sizePrices', 'sold', 'rating', 'reviews', 'desc', 'image', 'tag', 'stock', 'createdAt', 'updatedAt'])
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
         && data.category is string && data.category.size() >= 1 && data.category.size() <= 80
         && data.price is number && data.price >= 0 && data.price <= 1000000000
         && (!('originalPrice' in data) || (data.originalPrice is number && data.originalPrice >= 0 && data.originalPrice <= 1000000000))
+        && isValidProductSizePrices(data)
         && data.sold is int && data.sold >= 0 && data.sold <= 100000000
         && data.rating is number && data.rating >= 0 && data.rating <= 5
         && data.reviews is int && data.reviews >= 0 && data.reviews <= 100000000
@@ -123,11 +140,12 @@ service cloud.firestore {
     function isValidOrderItem(item) {
       return item is map
         && item.keys().hasAll(['productId', 'name', 'price', 'quantity'])
-        && item.keys().hasOnly(['productId', 'name', 'price', 'quantity'])
+        && item.keys().hasOnly(['productId', 'name', 'price', 'quantity', 'size'])
         && item.productId is string && isValidId(item.productId)
         && item.name is string && item.name.size() >= 1 && item.name.size() <= 120
         && item.price is number && item.price >= 0 && item.price <= 1000000000
-        && item.quantity is int && item.quantity >= 1 && item.quantity <= 100;
+        && item.quantity is int && item.quantity >= 1 && item.quantity <= 100
+        && (!('size' in item) || (item.size is string && item.size in ['1ml', '2ml', '3ml', '5ml', '10ml']));
     }
 
     function isValidOrder(data) {
@@ -279,7 +297,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           // Action: Admin catalog edit
-          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'price', 'originalPrice', 'sold', 'rating', 'reviews', 'desc', 'image', 'tag', 'stock', 'updatedAt'])
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'price', 'originalPrice', 'sizePrices', 'sold', 'rating', 'reviews', 'desc', 'image', 'tag', 'stock', 'updatedAt'])
         );
       allow delete: if isAdmin() && isValidId(productId);
 

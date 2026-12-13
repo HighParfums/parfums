@@ -3,7 +3,9 @@ import {
   formatRupiah,
   getProductAudience,
   getProductDiscountInfo,
+  getProductPriceRange,
   getProductRatingSummary,
+  PARFUM_SIZES,
   type Product,
   type ProductReview,
 } from '../types';
@@ -32,6 +34,7 @@ export function ProductCard({
   const soldCount = Number(product.sold || 0).toLocaleString('id-ID');
   const audience = getProductAudience(product);
   const discount = getProductDiscountInfo(product);
+  const priceRange = getProductPriceRange(product);
   const isOutOfStock = stock <= 0;
 
   return (
@@ -104,20 +107,33 @@ export function ProductCard({
           {product.desc || 'Aroma khas dengan ketahanan dan karakter elegan.'}
         </p>
 
-        <div className="mt-4 pt-3 border-t border-[#efece5] flex items-end justify-between gap-2">
+        <div className="mt-2.5 flex flex-wrap items-center gap-1">
+          {PARFUM_SIZES.map((sz) => (
+            <span
+              key={sz}
+              className="px-1.5 py-0.5 text-[10px] font-medium text-[#5b554f] bg-[#f7f5f0] border border-[#e8e4dc] rounded"
+            >
+              {sz}
+            </span>
+          ))}
+        </div>
+
+        <div className="mt-3 pt-3 border-t border-[#efece5] flex items-end justify-between gap-2">
           <div className="min-w-0">
             {discount.hasDiscount && discount.originalPrice !== null && (
               <div className="flex items-center gap-1.5 mb-0.5">
                 <span className="text-[11px] font-bold text-[#9f2f2f] bg-[#fbefee] px-1.5 py-0.5 rounded-md tabular-nums">
-                  -{discount.discountPercent}%
+                  10ml -{discount.discountPercent}%
                 </span>
                 <span className="text-xs text-[#8a827a] line-through tabular-nums truncate">
                   {formatRupiah(discount.originalPrice)}
                 </span>
               </div>
             )}
-            <span className="text-base sm:text-lg font-bold text-[#181514] tabular-nums block leading-tight">
-              {formatRupiah(discount.finalPrice)}
+            <span className="text-sm sm:text-base font-bold text-[#181514] tabular-nums block leading-tight">
+              {priceRange.hasRange
+                ? `${formatRupiah(priceRange.minPrice)} – ${formatRupiah(priceRange.maxPrice)}`
+                : formatRupiah(discount.finalPrice)}
             </span>
           </div>
           <div className="flex items-center gap-1 text-xs text-[#6b655f] tabular-nums shrink-0 pb-0.5">

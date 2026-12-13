@@ -27,6 +27,7 @@ import {
   formatPaymentStatusLabel,
   formatRupiah,
   getProductDiscountInfo,
+  getProductPriceForSize,
   getProductStock,
   LIMITS,
   MIDTRANS_PAYMENT_METHOD,
@@ -35,6 +36,7 @@ import {
   type Order,
   type OrderItem,
   type OrderStatus,
+  type ParfumSize,
   type PaymentMethod,
   type PaymentStatus,
   type Product,
@@ -51,6 +53,7 @@ import {
 
 export interface CartEntry {
   product: Product;
+  size: ParfumSize;
   quantity: number;
 }
 
@@ -59,8 +62,8 @@ interface CartCheckoutDrawerProps {
   items: CartEntry[];
   stockMap: Record<string, number>;
   onClose: () => void;
-  onUpdateQty: (productId: string, delta: number) => void;
-  onRemoveItem: (productId: string) => void;
+  onUpdateQty: (productId: string, size: ParfumSize, delta: number) => void;
+  onRemoveItem: (productId: string, size: ParfumSize) => void;
   onOrderSuccess: (orderId: string, orderedItems: OrderItem[]) => void;
   onViewOrders?: () => void;
   onShowToast: (message: string) => void;
@@ -144,16 +147,22 @@ export function CartCheckoutDrawer({
   const selectedCourier =
     COURIER_OPTIONS.find((c) => c.id === courierId) ?? COURIER_OPTIONS[0];
   const subtotal = items.reduce(
-    (sum, entry) => sum + Number(entry.product.price) * entry.quantity,
+    (sum, entry) => sum + getProductPriceForSize(entry.product, entry.size) * entry.quantity,
     0,
   );
   const shipping = items.length > 0 ? selectedCourier.cost : 0;
   const total = subtotal + shipping;
   const isMidtransSelected = payment === MIDTRANS_PAYMENT_METHOD;
 
+  const qtyByProductId = items.reduce<Record<string, number>>((acc, entry) => {
+    acc[entry.product.id] = (acc[entry.product.id] ?? 0) + entry.quantity;
+    return acc;
+  }, {});
+
   const hasStockIssue = items.some((entry) => {
     const available = getProductStock(entry.product, stockMap);
-    return available <= 0 || entry.quantity > available;
+    const totalForProduct = qtyByProductId[entry.product.id] ?? entry.quantity;
+    return available <= 0 || totalForProduct > available;
   });
 
   const updateOrderDocSafe = async (
@@ -292,7 +301,9 @@ export function CartCheckoutDrawer({
     }
 
     const overStockItem = items.find(
-      (entry) => entry.quantity > getProductStock(entry.product, stockMap),
+      (entry) =>
+        (qtyByProductId[entry.product.id] ?? entry.quantity) >
+        getProductStock(entry.product, stockMap),
     );
     if (overStockItem) {
       const avail = getProductStock(overStockItem.product, stockMap);
@@ -303,7 +314,8 @@ export function CartCheckoutDrawer({
     const boundedItems: OrderItem[] = items.slice(0, LIMITS.MAX_ORDER_ITEMS).map((entry) => ({
       productId: entry.product.id,
       name: sanitizeText(entry.product.name, LIMITS.MAX_NAME_LENGTH) || 'Parfum',
-      price: Math.max(0, Math.round(Number(entry.product.price) || 0)),
+      size: entry.size,
+      price: Math.max(0, Math.round(getProductPriceForSize(entry.product, entry.size))),
       quantity: Math.max(1, Math.min(100, Math.floor(entry.quantity))),
     }));
 
@@ -829,19 +841,28 @@ export function CartCheckoutDrawer({
               <div className="divide-y divide-[#e8e4dc] border-b border-[#e8e4dc]">
                 {items.map((entry) => {
                   const available = getProductStock(entry.product, stockMap);
-                  const discount = getProductDiscountInfo(entry.product);
+                  const discount = getProductDiscountInfo(entry.product, entry.size);
                   const isOut = available <= 0;
-                  const exceeds = entry.quantity > available;
+                  const totalForProduct = qtyByProductId[entry.product.id] ?? entry.quantity;
+                  const exceeds = totalForProduct > available;
 
                   return (
-                    <div key={entry.product.id} className="py-4 flex items-center justify-between gap-3 sm:gap-4">
+                    <div
+                      key={`${entry.product.id}::${entry.size}`}
+                      className="py-4 flex items-center justify-between gap-3 sm:gap-4"
+                    >
                       <div className="min-w-0 flex-1">
                         <p className="text-[11px] uppercase tracking-wider text-[#9c7340] font-semibold">
                           {entry.product.category}
                         </p>
-                        <h3 className="font-serif text-lg font-semibold text-[#181514] truncate">
-                          {entry.product.name}
-                        </h3>
+                        <div className="flex items-center gap-2 min-w-0">
+                          <h3 className="font-serif text-lg font-semibold text-[#181514] truncate">
+                            {entry.product.name}
+                          </h3>
+                          <span className="px-2 py-0.5 text-[11px] font-bold bg-[#181514] text-white rounded-md shrink-0">
+                            {entry.size}
+                          </span>
+                        </div>
                         <p className="text-xs text-[#645a56] tabular-nums flex flex-wrap items-center gap-x-1.5">
                           <span className="font-semibold text-[#181514]">
                             {formatRupiah(discount.finalPrice)}
@@ -856,7 +877,7 @@ export function CartCheckoutDrawer({
                               </span>
                             </>
                           )}
-                          <span>/ botol ·</span>
+                          <span>/ {entry.size} ·</span>
                           <span className={isOut || exceeds ? 'text-[#a33] font-semibold' : ''}>
                             {isOut ? 'Stok Habis (0)' : `Stok: ${available}`}
                           </span>
@@ -867,9 +888,9 @@ export function CartCheckoutDrawer({
                         <div className="inline-flex items-center border border-[#ded9cf] rounded-xl bg-white">
                           <button
                             type="button"
-                            onClick={() => onUpdateQty(entry.product.id, -1)}
+                            onClick={() => onUpdateQty(entry.product.id, entry.size, -1)}
                             className="min-w-[40px] min-h-[40px] flex items-center justify-center text-[#181514] hover:bg-[#f3f1ed] rounded-l-xl cursor-pointer"
-                            aria-label={`Kurangi ${entry.product.name}`}
+                            aria-label={`Kurangi ${entry.product.name} ${entry.size}`}
                           >
                             <Minus className="w-3.5 h-3.5" />
                           </button>
@@ -878,10 +899,10 @@ export function CartCheckoutDrawer({
                           </span>
                           <button
                             type="button"
-                            disabled={isOut || entry.quantity >= available}
-                            onClick={() => onUpdateQty(entry.product.id, 1)}
+                            disabled={isOut || totalForProduct >= available}
+                            onClick={() => onUpdateQty(entry.product.id, entry.size, 1)}
                             className="min-w-[40px] min-h-[40px] flex items-center justify-center text-[#181514] hover:bg-[#f3f1ed] rounded-r-xl cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-                            aria-label={`Tambah ${entry.product.name}`}
+                            aria-label={`Tambah ${entry.product.name} ${entry.size}`}
                           >
                             <Plus className="w-3.5 h-3.5" />
                           </button>
@@ -889,9 +910,9 @@ export function CartCheckoutDrawer({
 
                         <button
                           type="button"
-                          onClick={() => onRemoveItem(entry.product.id)}
+                          onClick={() => onRemoveItem(entry.product.id, entry.size)}
                           className="min-w-[40px] min-h-[40px] flex items-center justify-center text-[#a33] hover:bg-[#f8e9e7] rounded-xl cursor-pointer"
-                          aria-label={`Hapus ${entry.product.name}`}
+                          aria-label={`Hapus ${entry.product.name} ${entry.size}`}
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>

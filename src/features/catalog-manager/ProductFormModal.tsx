@@ -4,15 +4,20 @@ import { addDoc, collection, doc, serverTimestamp, updateDoc } from 'firebase/fi
 import { useAuth } from '../../context/AuthContext';
 import { db } from '../../firebase';
 import {
+  buildDefaultSizePricesFromBase,
   formatRupiah,
   getProductAudience,
   getProductDiscountInfo,
   getProductRatingSummary,
+  getProductSizePrices,
   getProductStock,
   LIMITS,
+  PARFUM_SIZES,
   sanitizeText,
+  type ParfumSize,
   type Product,
   type ProductReview,
+  type ProductSizePrices,
 } from '../../types';
 import {
   isValidProductImageSource,
@@ -28,6 +33,7 @@ export interface ProductSaveInput {
   category: string;
   price: number;
   originalPrice?: number;
+  sizePrices: ProductSizePrices;
   stock: number;
   sold: number;
   tag: string;
@@ -73,7 +79,13 @@ export function ProductFormModal({
   const [audience, setAudience] = useState<'Wanita' | 'Pria' | 'Unisex'>('Wanita');
   const [category, setCategory] = useState('Floral · Eau de Parfum');
   const [originalPriceInput, setOriginalPriceInput] = useState('');
-  const [discountPriceInput, setDiscountPriceInput] = useState('');
+  const [sizePriceInputs, setSizePriceInputs] = useState<Record<ParfumSize, string>>({
+    '1ml': '',
+    '2ml': '',
+    '3ml': '',
+    '5ml': '',
+    '10ml': '',
+  });
   const [stock, setStock] = useState('15');
   const [sold, setSold] = useState('0');
   const [ratingInput, setRatingInput] = useState('5.0');
@@ -87,16 +99,22 @@ export function ProductFormModal({
     if (!open) return;
     if (initialProduct) {
       const discount = getProductDiscountInfo(initialProduct);
+      const resolvedSizes = getProductSizePrices(initialProduct);
       setName(initialProduct.name || '');
       setAudience(getProductAudience(initialProduct));
       setCategory(stripAudiencePrefix(initialProduct.category || '') || 'Eau de Parfum');
-      if (discount.hasDiscount && discount.originalPrice !== null) {
-        setOriginalPriceInput(String(discount.originalPrice));
-        setDiscountPriceInput(String(discount.finalPrice));
-      } else {
-        setOriginalPriceInput(String(initialProduct.price ?? 0));
-        setDiscountPriceInput('');
-      }
+      setSizePriceInputs({
+        '1ml': String(resolvedSizes['1ml']),
+        '2ml': String(resolvedSizes['2ml']),
+        '3ml': String(resolvedSizes['3ml']),
+        '5ml': String(resolvedSizes['5ml']),
+        '10ml': String(resolvedSizes['10ml']),
+      });
+      setOriginalPriceInput(
+        discount.hasDiscount && discount.originalPrice !== null
+          ? String(discount.originalPrice)
+          : '',
+      );
       setStock(String(getProductStock(initialProduct, stockMap)));
       setSold(String(initialProduct.sold ?? 0));
       setRatingInput(String(Number(initialProduct.rating ?? 5).toFixed(1)));
@@ -108,8 +126,14 @@ export function ProductFormModal({
       setName('');
       setAudience('Wanita');
       setCategory('Floral · Eau de Parfum');
+      setSizePriceInputs({
+        '1ml': '',
+        '2ml': '',
+        '3ml': '',
+        '5ml': '',
+        '10ml': '',
+      });
       setOriginalPriceInput('');
-      setDiscountPriceInput('');
       setStock('15');
       setSold('0');
       setRatingInput('5.0');
@@ -125,16 +149,24 @@ export function ProductFormModal({
   const isEditing = Boolean(initialProduct);
   const categoryPreview = `${audience} · ${stripAudiencePrefix(category || 'Eau de Parfum') || 'Eau de Parfum'}`;
 
+  const parsed10mlPrice = Number(sizePriceInputs['10ml']);
   const parsedOriginalPrice = Number(originalPriceInput);
-  const hasDiscountInput = discountPriceInput.trim() !== '';
-  const parsedDiscountPrice = hasDiscountInput ? Number(discountPriceInput) : parsedOriginalPrice;
+  const hasOriginalInput = originalPriceInput.trim() !== '';
   const previewDiscount = getProductDiscountInfo({
-    price: Number.isFinite(parsedDiscountPrice) && parsedDiscountPrice >= 0 ? parsedDiscountPrice : 0,
+    price: Number.isFinite(parsed10mlPrice) && parsed10mlPrice >= 0 ? parsed10mlPrice : 0,
     originalPrice:
-      hasDiscountInput && Number.isFinite(parsedOriginalPrice) && parsedOriginalPrice > 0
+      hasOriginalInput && Number.isFinite(parsedOriginalPrice) && parsedOriginalPrice > 0
         ? parsedOriginalPrice
         : 0,
   });
+
+  const parsedSizePreviewValues = PARFUM_SIZES.map((s) => Number(sizePriceInputs[s])).filter(
+    (v) => Number.isFinite(v) && v >= 0,
+  );
+  const previewMinPrice =
+    parsedSizePreviewValues.length > 0 ? Math.min(...parsedSizePreviewValues) : 0;
+  const previewMaxPrice =
+    parsedSizePreviewValues.length > 0 ? Math.max(...parsedSizePreviewValues) : 0;
 
   const parsedRatingDraft = Math.max(0, Math.min(5, Math.round((Number(ratingInput) || 0) * 10) / 10));
   const parsedReviewsDraft = Math.max(0, Math.floor(Number(reviewsInput) || 0));
@@ -143,18 +175,69 @@ export function ProductFormModal({
     isEditing ? liveReviews : [],
   );
 
+  const handleSizePriceChange = (size: ParfumSize, rawValue: string) => {
+    setSizePriceInputs((prev) => {
+      const next = { ...prev, [size]: rawValue };
+      if (!isEditing && size === '10ml') {
+        const base10 = Number(rawValue);
+        const otherEmpty = (['1ml', '2ml', '3ml', '5ml'] as const).every(
+          (k) => prev[k].trim() === '',
+        );
+        if (otherEmpty && Number.isFinite(base10) && base10 > 0) {
+          const suggested = buildDefaultSizePricesFromBase(base10);
+          return {
+            '1ml': String(suggested['1ml']),
+            '2ml': String(suggested['2ml']),
+            '3ml': String(suggested['3ml']),
+            '5ml': String(suggested['5ml']),
+            '10ml': rawValue,
+          };
+        }
+      }
+      return next;
+    });
+  };
+
+  const handleAutoCalculateFrom10ml = () => {
+    const base10 = Number(sizePriceInputs['10ml']);
+    if (!Number.isFinite(base10) || base10 <= 0) {
+      onShowToast('Isi harga ukuran 10ml terlebih dahulu untuk menghitung otomatis.');
+      return;
+    }
+    const suggested = buildDefaultSizePricesFromBase(base10);
+    setSizePriceInputs({
+      '1ml': String(suggested['1ml']),
+      '2ml': String(suggested['2ml']),
+      '3ml': String(suggested['3ml']),
+      '5ml': String(suggested['5ml']),
+      '10ml': String(suggested['10ml']),
+    });
+    onShowToast('Harga 1ml–5ml diisi otomatis dari harga 10ml (tetap bisa diubah manual).');
+  };
+
   const applyQuickDiscountPercent = (pct: number) => {
-    const base = Number(originalPriceInput);
-    if (!Number.isFinite(base) || base <= 0) {
-      onShowToast('Isi Harga Asli terlebih dahulu untuk menghitung diskon.');
-      return;
-    }
     if (pct <= 0) {
-      setDiscountPriceInput('');
+      setOriginalPriceInput('');
       return;
     }
-    const discounted = Math.max(0, Math.round((base * (100 - pct)) / 100));
-    setDiscountPriceInput(String(discounted));
+    const current10 = Number(sizePriceInputs['10ml']);
+    const existingOrig = Number(originalPriceInput);
+    const referenceOrig =
+      hasOriginalInput && Number.isFinite(existingOrig) && existingOrig > 0
+        ? existingOrig
+        : current10;
+
+    if (!Number.isFinite(referenceOrig) || referenceOrig <= 0) {
+      onShowToast('Isi harga ukuran 10ml atau Harga Coret terlebih dahulu.');
+      return;
+    }
+
+    const discounted10 = Math.max(0, Math.round((referenceOrig * (100 - pct)) / 100));
+    setOriginalPriceInput(String(Math.round(referenceOrig)));
+    setSizePriceInputs((prev) => ({
+      ...prev,
+      '10ml': String(discounted10),
+    }));
   };
 
   const handleSubmit = async (event: React.FormEvent) => {
@@ -167,25 +250,36 @@ export function ProductFormModal({
     const cleanName = sanitizeText(name, LIMITS.MAX_NAME_LENGTH);
     const aromaPart = stripAudiencePrefix(category || 'Eau de Parfum') || 'Eau de Parfum';
     const cleanCategory = sanitizeText(`${audience} · ${aromaPart}`, LIMITS.MAX_CATEGORY_LENGTH);
-    const cleanBasePrice = Number(originalPriceInput);
-    const hasDiscountDraft = discountPriceInput.trim() !== '';
-    const cleanDiscountDraft = Number(discountPriceInput);
 
-    if (!cleanName || !Number.isFinite(cleanBasePrice) || cleanBasePrice < 0) {
-      onShowToast('Lengkapi nama parfum dan harga asli yang valid.');
+    const parsedSizes = {} as ProductSizePrices;
+    for (const size of PARFUM_SIZES) {
+      const rawStr = sizePriceInputs[size].trim();
+      const val = Number(rawStr);
+      if (!rawStr || !Number.isFinite(val) || val < 0) {
+        onShowToast(`Isi harga valid untuk ukuran ${size}.`);
+        return;
+      }
+      parsedSizes[size] = Math.round(val);
+    }
+
+    const cleanPrice = parsedSizes['10ml'];
+    const hasOriginalDraft = originalPriceInput.trim() !== '';
+    const cleanOriginalDraft = Math.round(Number(originalPriceInput));
+
+    if (!cleanName) {
+      onShowToast('Lengkapi nama parfum yang valid.');
       return;
     }
 
     if (
-      hasDiscountDraft &&
-      (!Number.isFinite(cleanDiscountDraft) || cleanDiscountDraft < 0 || cleanDiscountDraft >= cleanBasePrice)
+      hasOriginalDraft &&
+      (!Number.isFinite(cleanOriginalDraft) || cleanOriginalDraft <= cleanPrice)
     ) {
-      onShowToast('Harga diskon harus lebih kecil dari harga asli (atau kosongkan jika tanpa diskon).');
+      onShowToast('Harga coret 10ml harus lebih besar dari harga jual 10ml (atau kosongkan jika tanpa diskon).');
       return;
     }
 
-    const cleanPrice = hasDiscountDraft ? cleanDiscountDraft : cleanBasePrice;
-    const cleanOriginalPrice = hasDiscountDraft ? cleanBasePrice : 0;
+    const cleanOriginalPrice = hasOriginalDraft ? cleanOriginalDraft : 0;
 
     const cleanStock = Math.max(0, Math.min(1000000, Math.floor(Number(stock) || 0)));
     const cleanSold = Math.max(0, Math.floor(Number(sold) || 0));
@@ -216,6 +310,7 @@ export function ProductFormModal({
         category: cleanCategory,
         price: cleanPrice,
         originalPrice: cleanOriginalPrice,
+        sizePrices: parsedSizes,
         stock: cleanStock,
         sold: cleanSold,
         tag: cleanTag,
@@ -223,6 +318,12 @@ export function ProductFormModal({
         desc: cleanDesc,
         rating: cleanRating,
         reviews: cleanReviews,
+      };
+
+      const priceOverridePayload: ProductPriceOverride = {
+        price: cleanPrice,
+        originalPrice: cleanOriginalPrice,
+        sizePrices: parsedSizes,
       };
 
       const isLocalOnlyId = initialProduct?.id.startsWith('local-');
@@ -244,6 +345,7 @@ export function ProductFormModal({
           await updateDoc(doc(db, 'products', initialProduct.id), {
             ...baseUpdate,
             originalPrice: cleanOriginalPrice,
+            sizePrices: parsedSizes,
             stock: cleanStock,
           });
         } catch {
@@ -259,16 +361,13 @@ export function ProductFormModal({
         } else {
           onRemovePhotoOverride(initialProduct.id);
         }
-        onSavePriceOverride(initialProduct.id, {
-          price: cleanPrice,
-          originalPrice: cleanOriginalPrice,
-        });
+        onSavePriceOverride(initialProduct.id, priceOverridePayload);
         onSaveRatingOverride(initialProduct.id, {
           rating: cleanRating,
           reviews: cleanReviews,
         });
         onUpdateStock(initialProduct.id, cleanStock);
-        onShowToast('Produk, harga, bintang & ulasan berhasil diperbarui.');
+        onShowToast('Produk, harga per ml, bintang & ulasan berhasil diperbarui.');
         onClose();
         return;
       }
@@ -293,6 +392,7 @@ export function ProductFormModal({
           const ref = await addDoc(collection(db, 'products'), {
             ...baseCreate,
             originalPrice: cleanOriginalPrice,
+            sizePrices: parsedSizes,
             stock: cleanStock,
           });
           createdId = ref.id;
@@ -307,10 +407,7 @@ export function ProductFormModal({
 
         if (createdId) {
           onUpdateStock(createdId, cleanStock);
-          onSavePriceOverride(createdId, {
-            price: cleanPrice,
-            originalPrice: cleanOriginalPrice,
-          });
+          onSavePriceOverride(createdId, priceOverridePayload);
           onSaveRatingOverride(createdId, {
             rating: cleanRating,
             reviews: cleanReviews,
@@ -319,17 +416,14 @@ export function ProductFormModal({
             onSavePhotoOverride(createdId, cleanImage);
           }
         }
-        onShowToast('Produk baru berhasil ditambahkan ke Firestore.');
+        onShowToast('Produk baru beserta harga per ml berhasil ditambahkan ke Firestore.');
         onClose();
         return;
       }
 
       const savedId = onSaveLocalProduct(savePayload);
       onUpdateStock(savedId, cleanStock);
-      onSavePriceOverride(savedId, {
-        price: cleanPrice,
-        originalPrice: cleanOriginalPrice,
-      });
+      onSavePriceOverride(savedId, priceOverridePayload);
       onSaveRatingOverride(savedId, {
         rating: cleanRating,
         reviews: cleanReviews,
@@ -341,7 +435,7 @@ export function ProductFormModal({
       }
       onShowToast(
         isEditing
-          ? 'Perubahan produk, diskon & ulasan disimpan.'
+          ? 'Perubahan produk, harga per ml & ulasan disimpan.'
           : 'Produk baru ditambahkan.',
       );
       onClose();
@@ -353,6 +447,7 @@ export function ProductFormModal({
         category: cleanCategory,
         price: cleanPrice,
         originalPrice: cleanOriginalPrice,
+        sizePrices: parsedSizes,
         stock: cleanStock,
         sold: cleanSold,
         tag: cleanTag,
@@ -365,6 +460,7 @@ export function ProductFormModal({
       onSavePriceOverride(savedId, {
         price: cleanPrice,
         originalPrice: cleanOriginalPrice,
+        sizePrices: parsedSizes,
       });
       onSaveRatingOverride(savedId, {
         rating: Math.max(0, Math.min(5, Math.round((Number(ratingInput) || 5) * 10) / 10)),
@@ -464,28 +560,78 @@ export function ProductFormModal({
                 />
               </label>
 
-              <div className="sm:col-span-2 bg-white border border-[#e4e0d8] rounded-xl p-3.5 sm:p-4 space-y-3">
+              <div className="sm:col-span-2 bg-white border border-[#e4e0d8] rounded-xl p-3.5 sm:p-4 space-y-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#181514]">
-                    <Percent className="w-3.5 h-3.5 text-[#5c2b35]" />
-                    <span>Pengaturan Harga & Diskon</span>
-                  </span>
-                  <div className="flex flex-wrap items-center gap-1.5">
+                  <div>
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#181514]">
+                      <Percent className="w-3.5 h-3.5 text-[#5c2b35]" />
+                      <span>Pengaturan Harga per Ukuran (ml) & Diskon</span>
+                    </span>
+                    <p className="text-[11px] text-[#6b655f] mt-0.5">
+                      Atur harga berbeda untuk setiap ukuran 1ml, 2ml, 3ml, 5ml, dan 10ml.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleAutoCalculateFrom10ml}
+                    className="px-2.5 py-1.5 text-[11px] font-semibold bg-[#f5eef0] hover:bg-[#ebd9de] text-[#5c2b35] rounded-lg cursor-pointer transition-colors"
+                  >
+                    Hitung Otomatis dari 10ml
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+                  {PARFUM_SIZES.map((size) => (
+                    <label key={size} className="block space-y-1">
+                      <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#5c2b35] block">
+                        Harga {size}
+                      </span>
+                      <input
+                        type="number"
+                        required
+                        min={0}
+                        inputMode="numeric"
+                        value={sizePriceInputs[size]}
+                        onChange={(e) => handleSizePriceChange(size, e.target.value)}
+                        placeholder={size === '10ml' ? '189000' : '25000'}
+                        className="w-full min-h-[42px] px-3 py-2 text-base sm:text-xs bg-[#fafaf8] border border-[#ded9cf] rounded-xl focus:outline-none focus:border-[#5c2b35] tabular-nums"
+                      />
+                    </label>
+                  ))}
+                </div>
+
+                <div className="pt-2.5 border-t border-[#efece6] grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+                  <label className="block space-y-1.5">
+                    <span className="text-xs font-semibold text-[#3f3a36]">
+                      Harga Coret 10ml (Opsional)
+                    </span>
+                    <input
+                      type="number"
+                      min={0}
+                      inputMode="numeric"
+                      value={originalPriceInput}
+                      onChange={(e) => setOriginalPriceInput(e.target.value)}
+                      placeholder="Kosongkan jika tanpa diskon"
+                      className="w-full min-h-[42px] px-3.5 py-2 text-base sm:text-sm bg-[#fafaf8] border border-[#ded9cf] rounded-xl focus:outline-none focus:border-[#5c2b35] tabular-nums"
+                    />
+                  </label>
+
+                  <div className="flex flex-wrap items-center gap-1.5 pb-0.5">
                     {[10, 15, 20, 30].map((pct) => (
                       <button
                         key={pct}
                         type="button"
                         onClick={() => applyQuickDiscountPercent(pct)}
-                        className="px-2 py-1 text-[11px] font-semibold bg-[#f5eef0] hover:bg-[#ebd9de] text-[#5c2b35] rounded-lg cursor-pointer transition-colors tabular-nums"
+                        className="px-2.5 py-1.5 text-[11px] font-semibold bg-[#f5eef0] hover:bg-[#ebd9de] text-[#5c2b35] rounded-lg cursor-pointer transition-colors tabular-nums"
                       >
                         -{pct}%
                       </button>
                     ))}
-                    {hasDiscountInput && (
+                    {hasOriginalInput && (
                       <button
                         type="button"
                         onClick={() => applyQuickDiscountPercent(0)}
-                        className="px-2 py-1 text-[11px] font-medium text-[#6b655f] hover:text-[#181514] bg-[#f3f1ed] rounded-lg cursor-pointer"
+                        className="px-2.5 py-1.5 text-[11px] font-medium text-[#6b655f] hover:text-[#181514] bg-[#f3f1ed] rounded-lg cursor-pointer"
                       >
                         Tanpa Diskon
                       </button>
@@ -493,64 +639,20 @@ export function ProductFormModal({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <label className="block space-y-1.5">
-                    <span className="text-xs font-semibold text-[#3f3a36]">Harga Asli (IDR)</span>
-                    <input
-                      type="number"
-                      required
-                      min={0}
-                      inputMode="numeric"
-                      value={originalPriceInput}
-                      onChange={(e) => setOriginalPriceInput(e.target.value)}
-                      placeholder="235000"
-                      className="w-full min-h-[44px] px-3.5 py-2.5 text-base sm:text-sm bg-[#fafaf8] border border-[#ded9cf] rounded-xl focus:outline-none focus:border-[#5c2b35] tabular-nums"
-                    />
-                  </label>
-
-                  <label className="block space-y-1.5">
-                    <span className="text-xs font-semibold text-[#3f3a36]">
-                      Harga Diskon (Opsional)
-                    </span>
-                    <input
-                      type="number"
-                      min={0}
-                      inputMode="numeric"
-                      value={discountPriceInput}
-                      onChange={(e) => setDiscountPriceInput(e.target.value)}
-                      placeholder="Kosongkan jika tidak diskon"
-                      className="w-full min-h-[44px] px-3.5 py-2.5 text-base sm:text-sm bg-[#fafaf8] border border-[#ded9cf] rounded-xl focus:outline-none focus:border-[#5c2b35] tabular-nums"
-                    />
-                  </label>
-                </div>
-
                 <div className="pt-2 border-t border-[#efece6] flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="text-[#6b655f] tabular-nums">
+                    Rentang harga:{' '}
+                    <strong className="text-[#181514]">
+                      {formatRupiah(previewMinPrice)} – {formatRupiah(previewMaxPrice)}
+                    </strong>
+                  </span>
                   {previewDiscount.hasDiscount && previewDiscount.originalPrice !== null ? (
-                    <>
-                      <div className="flex items-center gap-2 tabular-nums">
-                        <span className="text-[#8a827a] line-through">
-                          {formatRupiah(previewDiscount.originalPrice)}
-                        </span>
-                        <span className="font-bold text-[#181514]">
-                          {formatRupiah(previewDiscount.finalPrice)}
-                        </span>
-                      </div>
-                      <span className="font-semibold text-[#9f2f2f] bg-[#fbefee] px-2 py-0.5 rounded-md tabular-nums">
-                        Diskon {previewDiscount.discountPercent}% · Hemat{' '}
-                        {formatRupiah(previewDiscount.savingsAmount)}
-                      </span>
-                    </>
+                    <span className="font-semibold text-[#9f2f2f] bg-[#fbefee] px-2 py-0.5 rounded-md tabular-nums">
+                      Diskon 10ml -{previewDiscount.discountPercent}% (coret {formatRupiah(previewDiscount.originalPrice)})
+                    </span>
                   ) : (
-                    <span className="text-[#6b655f] tabular-nums">
-                      Harga tampil:{' '}
-                      <strong className="text-[#181514]">
-                        {formatRupiah(
-                          Number.isFinite(parsedOriginalPrice) && parsedOriginalPrice >= 0
-                            ? parsedOriginalPrice
-                            : 0,
-                        )}
-                      </strong>{' '}
-                      (tanpa diskon)
+                    <span className="text-[#6b655f]">
+                      Semua ukuran tampil sesuai nominal masing-masing
                     </span>
                   )}
                 </div>

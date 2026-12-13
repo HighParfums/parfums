@@ -1,4 +1,4 @@
-import { LIMITS, type Product } from '../../types';
+import { LIMITS, PARFUM_SIZES, type ParfumSize, type Product } from '../../types';
 
 const CUSTOM_PRODUCTS_STORAGE_KEY = 'high_parfums_custom_products_v1';
 const PRODUCT_PHOTOS_STORAGE_KEY = 'high_parfums_product_photos_v1';
@@ -143,6 +143,21 @@ const PRODUCT_PRICES_STORAGE_KEY = 'high_parfums_product_prices_v1';
 export interface ProductPriceOverride {
   price: number;
   originalPrice?: number;
+  sizePrices?: Partial<Record<ParfumSize, number>>;
+}
+
+function sanitizeSizePricesMap(raw: unknown): Partial<Record<ParfumSize, number>> | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const out: Partial<Record<ParfumSize, number>> = {};
+  let hasAny = false;
+  for (const size of PARFUM_SIZES) {
+    const val = (raw as Record<string, unknown>)[size];
+    if (typeof val === 'number' && Number.isFinite(val) && val >= 0) {
+      out[size] = Math.round(val);
+      hasAny = true;
+    }
+  }
+  return hasAny ? out : undefined;
 }
 
 export function readProductPriceOverrides(): Record<string, ProductPriceOverride> {
@@ -160,7 +175,8 @@ export function readProductPriceOverrides(): Record<string, ProductPriceOverride
           typeof rawOrig === 'number' && Number.isFinite(rawOrig) && rawOrig > p
             ? Math.max(0, rawOrig)
             : 0;
-        out[key] = { price: p, originalPrice: orig };
+        const sizePrices = sanitizeSizePricesMap((value as ProductPriceOverride).sizePrices);
+        out[key] = { price: p, originalPrice: orig, ...(sizePrices ? { sizePrices } : {}) };
       }
     }
     return out;

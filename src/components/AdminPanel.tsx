@@ -45,13 +45,16 @@ import {
   formatUnpaidCountdown,
   getProductAudience,
   getProductDiscountInfo,
+  getProductPriceRange,
   getProductRatingSummary,
+  getProductSizePrices,
   getProductStock,
   getUnpaidOrderRemainingMs,
   isOrderUnpaidAwaitingPayment,
   isUnpaidOrderExpired,
   LIMITS,
   MIDTRANS_PAYMENT_METHOD,
+  PARFUM_SIZES,
   sanitizeText,
   type HeroSlide,
   type Order,
@@ -431,6 +434,7 @@ export function AdminPanel({
                 ...baseDoc,
                 stock: Math.max(0, Math.floor(item.stock ?? 15)),
                 originalPrice: Number(item.originalPrice ?? 0),
+                ...(item.sizePrices ? { sizePrices: item.sizePrices } : {}),
               }
             : baseDoc,
         );
@@ -628,6 +632,7 @@ export function AdminPanel({
             category: sanitizeText(item.category, LIMITS.MAX_CATEGORY_LENGTH),
             price: Number(item.price),
             originalPrice: Number(item.originalPrice ?? 0),
+            ...(item.sizePrices ? { sizePrices: item.sizePrices } : {}),
             sold: resetOrdersChecked ? 0 : Math.floor(item.sold),
             rating: resetReviewsChecked ? 5 : Number(item.rating),
             reviews: resetReviewsChecked ? 0 : Math.floor(item.reviews),
@@ -1068,6 +1073,8 @@ export function AdminPanel({
               {filteredCatalog.map((p) => {
                 const currentStock = getProductStock(p, stockMap);
                 const discount = getProductDiscountInfo(p);
+                const priceRange = getProductPriceRange(p);
+                const sizePrices = getProductSizePrices(p);
                 const activeImage = photoMap[p.id] ?? p.image;
                 const ratingSummary = getProductRatingSummary(p, reviewsByProduct[p.id] ?? []);
                 const audience = getProductAudience(p);
@@ -1106,18 +1113,26 @@ export function AdminPanel({
 
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs tabular-nums">
                           <span className="font-bold text-[#181514]">
-                            {formatRupiah(discount.finalPrice)}
+                            {priceRange.hasRange
+                              ? `${formatRupiah(priceRange.minPrice)} – ${formatRupiah(priceRange.maxPrice)}`
+                              : formatRupiah(discount.finalPrice)}
                           </span>
                           {discount.hasDiscount && discount.originalPrice !== null && (
-                            <>
-                              <span className="line-through text-[#8a827a]">
-                                {formatRupiah(discount.originalPrice)}
-                              </span>
-                              <span className="font-bold text-[#9f2f2f]">
-                                -{discount.discountPercent}%
-                              </span>
-                            </>
+                            <span className="font-bold text-[#9f2f2f]">
+                              (10ml -{discount.discountPercent}%)
+                            </span>
                           )}
+                        </div>
+
+                        <div className="flex flex-wrap gap-1 pt-0.5 text-[10px] text-[#5b554f] tabular-nums">
+                          {PARFUM_SIZES.map((sz) => (
+                            <span
+                              key={sz}
+                              className="px-1.5 py-0.5 bg-white border border-[#e4e0d8] rounded-md"
+                            >
+                              {sz}: {formatRupiah(sizePrices[sz])}
+                            </span>
+                          ))}
                         </div>
 
                         <div className="flex items-center gap-2 text-xs text-[#6b655f] tabular-nums">
@@ -1488,7 +1503,8 @@ export function AdminPanel({
                                 className="flex items-center justify-between lg:justify-end gap-3 tabular-nums"
                               >
                                 <span className="truncate">
-                                  {item.name} × {item.quantity}
+                                  {item.name}
+                                  {item.size ? ` (${item.size})` : ''} × {item.quantity}
                                 </span>
                                 <span className="font-semibold text-[#181514] shrink-0">
                                   {formatRupiah(item.price * item.quantity)}
