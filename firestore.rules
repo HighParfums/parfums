@@ -43,14 +43,39 @@ service cloud.firestore {
 
     function isValidUserProfile(data) {
       return data.keys().hasAll(['uid', 'email', 'displayName', 'createdAt', 'updatedAt', 'lastLoginAt'])
-        && data.keys().hasOnly(['uid', 'email', 'displayName', 'photoURL', 'providerId', 'phone', 'defaultAddress', 'createdAt', 'updatedAt', 'lastLoginAt'])
+        && data.keys().hasOnly([
+          'uid',
+          'email',
+          'displayName',
+          'photoURL',
+          'providerId',
+          'phone',
+          'alternatePhone',
+          'addressLabel',
+          'province',
+          'city',
+          'district',
+          'postalCode',
+          'defaultAddress',
+          'deliveryNotes',
+          'createdAt',
+          'updatedAt',
+          'lastLoginAt'
+        ])
         && data.uid is string && data.uid == request.auth.uid && isValidId(data.uid)
         && data.email is string && data.email.size() >= 3 && data.email.size() <= 254 && data.email == request.auth.token.email
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
         && isValidOptionalString(data, 'photoURL', 500)
         && isValidOptionalString(data, 'providerId', 64)
         && isValidOptionalString(data, 'phone', 30)
+        && isValidOptionalString(data, 'alternatePhone', 30)
+        && isValidOptionalString(data, 'addressLabel', 40)
+        && isValidOptionalString(data, 'province', 80)
+        && isValidOptionalString(data, 'city', 80)
+        && isValidOptionalString(data, 'district', 80)
+        && isValidOptionalString(data, 'postalCode', 10)
         && isValidOptionalString(data, 'defaultAddress', 500)
+        && isValidOptionalString(data, 'deliveryNotes', 200)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp
         && data.lastLoginAt is timestamp;
@@ -127,11 +152,6 @@ service cloud.firestore {
           'midtransSnapToken',
           'midtransRedirectUrl',
           'paidAt',
-          'cancelStatus',
-          'cancelReason',
-          'cancelRequestedAt',
-          'cancelAdminNote',
-          'cancelResolvedAt',
           'createdAt',
           'updatedAt'
         ])
@@ -156,12 +176,6 @@ service cloud.firestore {
         && isValidOptionalString(data, 'midtransSnapToken', 256)
         && isValidOptionalString(data, 'midtransRedirectUrl', 500)
         && isValidOptionalString(data, 'paidAt', 64)
-        && isValidOptionalString(data, 'cancelStatus', 20)
-        && (!('cancelStatus' in data) || data.cancelStatus in ['none', 'requested', 'approved', 'rejected'])
-        && isValidOptionalString(data, 'cancelReason', 400)
-        && isValidOptionalString(data, 'cancelRequestedAt', 64)
-        && isValidOptionalString(data, 'cancelAdminNote', 300)
-        && isValidOptionalString(data, 'cancelResolvedAt', 64)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -214,8 +228,20 @@ service cloud.firestore {
           // Action: Sync Firebase Auth login metadata
           (incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'photoURL', 'providerId', 'lastLoginAt', 'updatedAt'])
             && incoming().lastLoginAt == request.time) ||
-          // Action: Update shipping profile defaults
-          (incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'phone', 'defaultAddress', 'updatedAt']))
+          // Action: Update shipping & personal delivery profile
+          (incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName',
+            'phone',
+            'alternatePhone',
+            'addressLabel',
+            'province',
+            'city',
+            'district',
+            'postalCode',
+            'defaultAddress',
+            'deliveryNotes',
+            'updatedAt'
+          ]))
         );
       allow delete: if isAdmin() && isValidId(userId);
 
@@ -304,11 +330,6 @@ service cloud.firestore {
         && (!('paymentStatus' in incoming()) || incoming().paymentStatus in ['unpaid', 'pending'])
         && !('midtransTransactionId' in incoming())
         && !('paidAt' in incoming())
-        && !('cancelStatus' in incoming())
-        && !('cancelReason' in incoming())
-        && !('cancelRequestedAt' in incoming())
-        && !('cancelAdminNote' in incoming())
-        && !('cancelResolvedAt' in incoming())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isVerifiedUser()
@@ -320,48 +341,12 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && !(existing().status in ['Selesai', 'Dibatalkan'])
         && (
-          // Action: Admin resolves pending cancellation request (one-time decision)
-          (isAdmin()
-            && existing().status in ['Menunggu pembayaran', 'Menunggu konfirmasi', 'Diproses']
-            && existing().cancelStatus == 'requested'
-            && (
-              (incoming().status == 'Dibatalkan'
-                && incoming().cancelStatus == 'approved'
-                && incoming().paymentStatus in ['cancelled', 'refunded']
-                && incoming().cancelAdminNote is string
-                && incoming().cancelAdminNote.size() <= 300
-                && incoming().cancelResolvedAt is string
-                && incoming().cancelResolvedAt.size() >= 10
-                && incoming().cancelResolvedAt.size() <= 64
-                && incoming().diff(existing()).affectedKeys().hasOnly([
-                  'status',
-                  'paymentStatus',
-                  'cancelStatus',
-                  'cancelAdminNote',
-                  'cancelResolvedAt',
-                  'updatedAt'
-                ])) ||
-              (incoming().status == existing().status
-                && incoming().cancelStatus == 'rejected'
-                && incoming().cancelAdminNote is string
-                && incoming().cancelAdminNote.size() <= 300
-                && incoming().cancelResolvedAt is string
-                && incoming().cancelResolvedAt.size() >= 10
-                && incoming().cancelResolvedAt.size() <= 64
-                && incoming().diff(existing()).affectedKeys().hasOnly([
-                  'cancelStatus',
-                  'cancelAdminNote',
-                  'cancelResolvedAt',
-                  'updatedAt'
-                ]))
-            )) ||
           // Action: Admin advances order along linear workflow (one-time per stage) or syncs Midtrans
           (isAdmin()
-            && (!('cancelStatus' in existing()) || existing().cancelStatus != 'requested')
             && (
               (existing().status == 'Menunggu pembayaran' && incoming().status in ['Menunggu pembayaran', 'Diproses', 'Dibatalkan']) ||
-              (existing().status == 'Menunggu konfirmasi' && incoming().status in ['Diproses', 'Dibatalkan']) ||
-              (existing().status == 'Diproses' && incoming().status in ['Dikirim', 'Dibatalkan']) ||
+              (existing().status == 'Menunggu konfirmasi' && incoming().status == 'Diproses') ||
+              (existing().status == 'Diproses' && incoming().status == 'Dikirim') ||
               (existing().status == 'Dikirim' && incoming().status == 'Selesai')
             )
             && incoming().diff(existing()).affectedKeys().hasOnly([
@@ -395,24 +380,6 @@ service cloud.firestore {
               'midtransTransactionId',
               'midtransPaymentType',
               'paidAt',
-              'updatedAt'
-            ])) ||
-          // Action: Customer requests order cancellation once with mandatory reason (requires admin confirmation)
-          (existing().status in ['Menunggu pembayaran', 'Menunggu konfirmasi', 'Diproses']
-            && existing().customerUid == request.auth.uid
-            && (!('cancelStatus' in existing()) || existing().cancelStatus == 'none')
-            && incoming().status == existing().status
-            && incoming().cancelStatus == 'requested'
-            && incoming().cancelReason is string
-            && incoming().cancelReason.size() >= 5
-            && incoming().cancelReason.size() <= 400
-            && incoming().cancelRequestedAt is string
-            && incoming().cancelRequestedAt.size() >= 10
-            && incoming().cancelRequestedAt.size() <= 64
-            && incoming().diff(existing()).affectedKeys().hasOnly([
-              'cancelStatus',
-              'cancelReason',
-              'cancelRequestedAt',
               'updatedAt'
             ]))
         );

@@ -26,7 +26,11 @@ import {
 } from 'firebase/firestore';
 import { AboutPage } from './components/AboutPage';
 import { AccountPage } from './components/AccountPage';
-import { AdminPanel, type AdminWorkspaceTab } from './components/AdminPanel';
+import {
+  AdminPanel,
+  type AdminResetLocalOptions,
+  type AdminWorkspaceTab,
+} from './components/AdminPanel';
 import { CartCheckoutDrawer, type CartEntry } from './components/CartCheckoutDrawer';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { HomeHeroShowcase } from './components/HomeHeroShowcase';
@@ -157,7 +161,9 @@ function parseHashRoute(hash: string): ParsedHashRoute {
   if (!clean) return { page: 'home' };
   if (clean === 'pesanan') return { page: 'orders' };
   if (clean === 'tentang') return { page: 'about' };
-  if (clean === 'akun') return { page: 'account' };
+  if (clean === 'akun' || clean === 'profil' || clean === 'akun/pesanan') {
+    return clean === 'akun/pesanan' ? { page: 'orders' } : { page: 'account' };
+  }
   if (clean.startsWith('admin')) {
     const sub = clean.split('/')[1];
     const adminTab: AdminWorkspaceTab =
@@ -310,7 +316,10 @@ function Storefront() {
   const navigateTo = useCallback(
     (
       page: NavPageId,
-      options?: { category?: CategoryFilter; adminTab?: AdminWorkspaceTab },
+      options?: {
+        category?: CategoryFilter;
+        adminTab?: AdminWorkspaceTab;
+      },
     ) => {
       const nextCategory = options?.category ?? categoryFilter;
       const nextAdminTab = options?.adminTab ?? adminTab;
@@ -648,6 +657,34 @@ function Storefront() {
     },
     [categoryFilter],
   );
+
+  const handleResetLocalStoreData = useCallback((options: AdminResetLocalOptions) => {
+    if (options.resetRatings) {
+      try {
+        window.localStorage.removeItem('high_parfums_product_ratings_v1');
+      } catch {
+        // Ignore storage error
+      }
+      setRatingOverrides({});
+    }
+    if (options.resetCatalogAndHero) {
+      try {
+        window.localStorage.removeItem('high_parfums_custom_products_v1');
+        window.localStorage.removeItem('high_parfums_product_photos_v1');
+        window.localStorage.removeItem('high_parfums_product_prices_v1');
+        window.localStorage.removeItem('high_parfums_stock_v1');
+        window.localStorage.removeItem('high_parfums_hero_slides_v1');
+      } catch {
+        // Ignore storage error
+      }
+      setCustomProducts([]);
+      setPhotoOverrides({});
+      setPriceOverrides({});
+      setStockOverrides({});
+      setLocalHeroSlides(buildDefaultHeroSlides());
+      setCart({});
+    }
+  }, []);
 
   const handleSaveLocalProduct = useCallback((input: ProductSaveInput): string => {
     const id =
@@ -1160,6 +1197,7 @@ function Storefront() {
               onRemovePhotoOverride={handleRemovePhotoOverride}
               onOpenAddProduct={handleOpenAddProduct}
               onOpenEditProduct={handleOpenEditProduct}
+              onResetLocalStoreData={handleResetLocalStoreData}
               onBackToStore={() => navigateTo('home')}
               onShowToast={showToast}
             />
@@ -1282,7 +1320,7 @@ function Storefront() {
           }`}
         >
           <UserIcon className="w-[18px] h-[18px]" />
-          <span className="text-[10px] font-semibold">Akun</span>
+          <span className="text-[10px] font-semibold">Profil</span>
         </button>
       </nav>
 

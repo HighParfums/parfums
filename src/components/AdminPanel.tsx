@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  AlertCircle,
+  AlertTriangle,
   ArrowRight,
   BarChart3,
-  Check,
   CheckCircle2,
   Clock3,
   Edit3,
@@ -13,28 +12,31 @@ import {
   PackageCheck,
   Plus,
   RefreshCw,
+  RotateCcw,
   Search,
   Sparkles,
   Star,
   Store,
   Trash2,
   Truck,
-  X,
   XCircle,
 } from 'lucide-react';
 import {
   collection,
+  collectionGroup,
   deleteDoc,
   doc,
+  getDocs,
   limit,
   onSnapshot,
   query,
   serverTimestamp,
   updateDoc,
   writeBatch,
+  type DocumentReference,
 } from 'firebase/firestore';
 import { useAuth } from '../context/AuthContext';
-import { STARTER_PRODUCTS } from '../data/starterProducts';
+import { STARTER_HERO_SLIDES, STARTER_PRODUCTS } from '../data/starterProducts';
 import { db } from '../firebase';
 import {
   DANA_PAYMENT_METHOD,
@@ -65,6 +67,11 @@ export type AdminWorkspaceTab = 'catalog' | 'beranda' | 'dashboard' | 'reviews' 
 
 type PaymentFilter = 'all' | 'midtrans' | 'dana';
 
+export interface AdminResetLocalOptions {
+  resetCatalogAndHero: boolean;
+  resetRatings: boolean;
+}
+
 interface AdminPanelProps {
   products: Product[];
   firestoreProductIds: Set<string>;
@@ -82,6 +89,7 @@ interface AdminPanelProps {
   onRemovePhotoOverride: (productId: string) => void;
   onOpenAddProduct: () => void;
   onOpenEditProduct: (product: Product) => void;
+  onResetLocalStoreData?: (options: AdminResetLocalOptions) => void;
   onBackToStore?: () => void;
   onShowToast: (message: string) => void;
 }
@@ -106,7 +114,6 @@ function getNextWorkflowAction(order: Order): {
   buttonLabel: string;
   marksPaid: boolean;
 } | null {
-  if (order.cancelStatus === 'requested') return null;
   switch (order.status) {
     case 'Menunggu pembayaran':
       return {
@@ -172,6 +179,7 @@ export function AdminPanel({
   onRemovePhotoOverride,
   onOpenAddProduct,
   onOpenEditProduct,
+  onResetLocalStoreData,
   onBackToStore,
   onShowToast,
 }: AdminPanelProps) {
@@ -179,7 +187,6 @@ export function AdminPanel({
   const [seeding, setSeeding] = useState(false);
   const [syncingOrderId, setSyncingOrderId] = useState<string | null>(null);
   const [confirmingOrderId, setConfirmingOrderId] = useState<string | null>(null);
-  const [confirmDirectCancelId, setConfirmDirectCancelId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [confirmDeleteReviewKey, setConfirmDeleteReviewKey] = useState<string | null>(null);
   const [catalogSearch, setCatalogSearch] = useState('');
@@ -189,8 +196,12 @@ export function AdminPanel({
   const [orderFilter, setOrderFilter] = useState<AdminOrderQuickFilter>('all');
   const [orderSearch, setOrderSearch] = useState('');
   const [paymentFilter, setPaymentFilter] = useState<PaymentFilter>('all');
-  const [cancelAdminNotes, setCancelAdminNotes] = useState<Record<string, string>>({});
-  const [resolvingCancelId, setResolvingCancelId] = useState<string | null>(null);
+
+  const [resetOrdersChecked, setResetOrdersChecked] = useState(true);
+  const [resetReviewsChecked, setResetReviewsChecked] = useState(false);
+  const [resetCatalogChecked, setResetCatalogChecked] = useState(false);
+  const [confirmingReset, setConfirmingReset] = useState(false);
+  const [resettingData, setResettingData] = useState(false);
 
   useEffect(() => {
     if (!isAdmin) {
@@ -245,34 +256,22 @@ export function AdminPanel({
     return allReviews.filter((r) => r.productId === reviewProductFilter);
   }, [allReviews, reviewProductFilter]);
 
-  const pendingCancelOrders = useMemo(
-    () =>
-      adminOrders.filter(
-        (o) => o.cancelStatus === 'requested' && o.status !== 'Dibatalkan' && o.status !== 'Selesai',
-      ),
-    [adminOrders],
-  );
-
   const orderFilterCounts = useMemo(() => {
     return {
       all: adminOrders.length,
-      cancel_requests: pendingCancelOrders.length,
       awaiting_action: adminOrders.filter(
         (o) => o.status === 'Menunggu pembayaran' || o.status === 'Menunggu konfirmasi',
       ).length,
       Diproses: adminOrders.filter((o) => o.status === 'Diproses').length,
       Dikirim: adminOrders.filter((o) => o.status === 'Dikirim').length,
       Selesai: adminOrders.filter((o) => o.status === 'Selesai').length,
-      Dibatalkan: adminOrders.filter((o) => o.status === 'Dibatalkan').length,
     };
-  }, [adminOrders, pendingCancelOrders.length]);
+  }, [adminOrders]);
 
   const filteredAdminOrders = useMemo(() => {
     const q = orderSearch.trim().toLowerCase();
     return adminOrders.filter((order) => {
-      if (orderFilter === 'cancel_requests') {
-        if (order.cancelStatus !== 'requested' || order.status === 'Dibatalkan') return false;
-      } else if (orderFilter === 'awaiting_action') {
+      if (orderFilter === 'awaiting_action') {
         if (order.status !== 'Menunggu pembayaran' && order.status !== 'Menunggu konfirmasi') {
           return false;
         }
@@ -420,7 +419,6 @@ export function AdminPanel({
         payload.paidAt = order.paidAt || new Date().toISOString();
       }
       await updateDoc(doc(db, 'orders', order.id), payload);
-      setConfirmDirectCancelId(null);
       onShowToast(`Pesanan #${order.id.slice(0, 8).toUpperCase()} dikonfirmasi ke "${action.nextStatus}".`);
     } catch (error) {
       console.error('Gagal mengonfirmasi status pesanan:', error);
@@ -430,36 +428,9 @@ export function AdminPanel({
     }
   };
 
-  const handleDirectCancelOrder = async (order: Order) => {
-    if (
-      confirmingOrderId === order.id ||
-      (order.status !== 'Menunggu pembayaran' && order.status !== 'Menunggu konfirmasi') ||
-      order.cancelStatus === 'requested'
-    ) {
-      return;
-    }
-
-    setConfirmingOrderId(order.id);
-    try {
-      await updateDoc(doc(db, 'orders', order.id), {
-        status: 'Dibatalkan',
-        paymentStatus: 'cancelled',
-        updatedAt: serverTimestamp(),
-      });
-      restoreOrderStock(order);
-      setConfirmDirectCancelId(null);
-      onShowToast(`Pesanan #${order.id.slice(0, 8).toUpperCase()} dibatalkan.`);
-    } catch (error) {
-      console.error('Gagal membatalkan pesanan:', error);
-      onShowToast('Gagal membatalkan pesanan.');
-    } finally {
-      setConfirmingOrderId(null);
-    }
-  };
-
   const handleSyncMidtransOrder = async (order: Order) => {
     if (!user) return;
-    if (order.status !== 'Menunggu pembayaran' || order.cancelStatus === 'requested') {
+    if (order.status !== 'Menunggu pembayaran') {
       onShowToast('Sinkronisasi Midtrans hanya untuk pesanan menunggu pembayaran.');
       return;
     }
@@ -511,63 +482,164 @@ export function AdminPanel({
     }
   };
 
-  const handleResolveCancelRequest = async (
-    order: Order,
-    decision: 'approved' | 'rejected',
-  ) => {
+  const deleteRefsInChunks = async (refs: DocumentReference[]) => {
+    const chunkSize = 350;
+    for (let i = 0; i < refs.length; i += chunkSize) {
+      const batch = writeBatch(db);
+      refs.slice(i, i + chunkSize).forEach((ref) => batch.delete(ref));
+      await batch.commit();
+    }
+  };
+
+  const handleExecuteDataReset = async () => {
     if (
-      resolvingCancelId === order.id ||
-      order.cancelStatus !== 'requested' ||
-      order.status === 'Dibatalkan' ||
-      order.status === 'Selesai'
+      resettingData ||
+      (!resetOrdersChecked && !resetReviewsChecked && !resetCatalogChecked)
     ) {
       return;
     }
 
-    setResolvingCancelId(order.id);
-    const rawNote = cancelAdminNotes[order.id] ?? '';
-    const cleanNote = sanitizeText(
-      rawNote ||
-        (decision === 'approved'
-          ? order.paymentStatus === 'paid' || order.status === 'Diproses'
-            ? 'Pembatalan dikonfirmasi admin. Pengembalian dana diproses.'
-            : 'Pembatalan dikonfirmasi admin.'
-          : 'Pengajuan pembatalan ditolak oleh admin.'),
-      LIMITS.MAX_CANCEL_NOTE_LENGTH,
-    );
-
+    setResettingData(true);
     try {
-      if (decision === 'approved') {
-        const wasPaid = order.paymentStatus === 'paid' || order.status === 'Diproses';
-        await updateDoc(doc(db, 'orders', order.id), {
-          status: 'Dibatalkan',
-          paymentStatus: wasPaid ? 'refunded' : 'cancelled',
-          cancelStatus: 'approved',
-          cancelAdminNote: cleanNote,
-          cancelResolvedAt: new Date().toISOString(),
-          updatedAt: serverTimestamp(),
-        });
-        restoreOrderStock(order);
-        onShowToast('Pembatalan pesanan dikonfirmasi (1x final).');
-      } else {
-        await updateDoc(doc(db, 'orders', order.id), {
-          cancelStatus: 'rejected',
-          cancelAdminNote: cleanNote,
-          cancelResolvedAt: new Date().toISOString(),
-          updatedAt: serverTimestamp(),
-        });
-        onShowToast('Pengajuan pembatalan ditolak (1x final).');
+      const resetParts: string[] = [];
+
+      if (resetOrdersChecked) {
+        for (let pass = 0; pass < 5; pass += 1) {
+          const ordersSnap = await getDocs(query(collection(db, 'orders'), limit(350)));
+          if (ordersSnap.empty) break;
+          await deleteRefsInChunks(ordersSnap.docs.map((d) => d.ref));
+          if (ordersSnap.size < 350) break;
+        }
+        setOrderFilter('all');
+        setOrderSearch('');
+        setPaymentFilter('all');
+        resetParts.push('pesanan & penjualan');
       }
-      setCancelAdminNotes((prev) => {
-        const copy = { ...prev };
-        delete copy[order.id];
-        return copy;
+
+      if (resetReviewsChecked) {
+        try {
+          for (let pass = 0; pass < 5; pass += 1) {
+            const revSnap = await getDocs(query(collectionGroup(db, 'reviews'), limit(350)));
+            if (revSnap.empty) break;
+            await deleteRefsInChunks(revSnap.docs.map((d) => d.ref));
+            if (revSnap.size < 350) break;
+          }
+        } catch {
+          const fallbackRefs = allReviews.map((rev) =>
+            doc(db, 'products', rev.productId, 'reviews', rev.id),
+          );
+          if (fallbackRefs.length > 0) {
+            await deleteRefsInChunks(fallbackRefs);
+          }
+        }
+        resetParts.push('ulasan pelanggan');
+      }
+
+      if (resetCatalogChecked) {
+        const productsSnap = await getDocs(query(collection(db, 'products'), limit(200)));
+        const existingProductDocIds = new Set(productsSnap.docs.map((d) => d.id));
+        const starterProductIds = new Set(STARTER_PRODUCTS.map((p) => p.id));
+
+        const prodBatch = writeBatch(db);
+        productsSnap.docs.forEach((d) => {
+          if (!starterProductIds.has(d.id)) {
+            prodBatch.delete(d.ref);
+          }
+        });
+
+        STARTER_PRODUCTS.forEach((item) => {
+          const ref = doc(db, 'products', item.id);
+          const payload = {
+            name: sanitizeText(item.name, LIMITS.MAX_NAME_LENGTH),
+            category: sanitizeText(item.category, LIMITS.MAX_CATEGORY_LENGTH),
+            price: Number(item.price),
+            originalPrice: Number(item.originalPrice ?? 0),
+            sold: resetOrdersChecked ? 0 : Math.floor(item.sold),
+            rating: resetReviewsChecked ? 5 : Number(item.rating),
+            reviews: resetReviewsChecked ? 0 : Math.floor(item.reviews),
+            desc: sanitizeText(item.desc, LIMITS.MAX_DESC_LENGTH),
+            image: sanitizeText(item.image, LIMITS.MAX_IMAGE_LENGTH),
+            tag: sanitizeText(item.tag, LIMITS.MAX_TAG_LENGTH),
+            stock: Math.max(0, Math.floor(item.stock ?? 15)),
+            updatedAt: serverTimestamp(),
+          };
+          if (existingProductDocIds.has(item.id)) {
+            prodBatch.update(ref, payload);
+          } else {
+            prodBatch.set(ref, {
+              ...payload,
+              createdAt: serverTimestamp(),
+            });
+          }
+        });
+        await prodBatch.commit();
+
+        const heroSnap = await getDocs(query(collection(db, 'heroSlides'), limit(50)));
+        const existingHeroIds = new Set(heroSnap.docs.map((d) => d.id));
+        const starterHeroIds = new Set(STARTER_HERO_SLIDES.map((s) => s.id));
+
+        const heroBatch = writeBatch(db);
+        heroSnap.docs.forEach((d) => {
+          if (!starterHeroIds.has(d.id)) {
+            heroBatch.delete(d.ref);
+          }
+        });
+
+        STARTER_HERO_SLIDES.forEach((slide) => {
+          const ref = doc(db, 'heroSlides', slide.id);
+          const payload = {
+            title: sanitizeText(slide.title, LIMITS.MAX_HERO_TITLE_LENGTH),
+            subtitle: sanitizeText(slide.subtitle, LIMITS.MAX_HERO_SUBTITLE_LENGTH),
+            image: sanitizeText(slide.image, LIMITS.MAX_IMAGE_LENGTH),
+            order: Math.max(0, Math.floor(slide.order)),
+            active: Boolean(slide.active),
+            updatedAt: serverTimestamp(),
+          };
+          if (existingHeroIds.has(slide.id)) {
+            heroBatch.update(ref, payload);
+          } else {
+            heroBatch.set(ref, {
+              ...payload,
+              createdAt: serverTimestamp(),
+            });
+          }
+        });
+        await heroBatch.commit();
+
+        resetParts.push('katalog, stok & banner beranda');
+      } else if ((resetOrdersChecked || resetReviewsChecked) && firestoreProductIds.size > 0) {
+        const ids = Array.from(firestoreProductIds);
+        for (let i = 0; i < ids.length; i += 350) {
+          const batch = writeBatch(db);
+          ids.slice(i, i + 350).forEach((pid) => {
+            const patch: Record<string, unknown> = {
+              updatedAt: serverTimestamp(),
+            };
+            if (resetOrdersChecked) {
+              patch.sold = 0;
+            }
+            if (resetReviewsChecked) {
+              patch.rating = 5;
+              patch.reviews = 0;
+            }
+            batch.update(doc(db, 'products', pid), patch);
+          });
+          await batch.commit();
+        }
+      }
+
+      onResetLocalStoreData?.({
+        resetCatalogAndHero: resetCatalogChecked,
+        resetRatings: resetReviewsChecked || resetCatalogChecked,
       });
+
+      setConfirmingReset(false);
+      onShowToast(`Reset data selesai: ${resetParts.join(', ')}.`);
     } catch (error) {
-      console.error('Gagal memproses konfirmasi pembatalan:', error);
-      onShowToast('Gagal memproses konfirmasi pembatalan.');
+      console.error('Gagal mereset data admin:', error);
+      onShowToast('Gagal mereset data. Periksa koneksi dan hak akses admin lalu coba lagi.');
     } finally {
-      setResolvingCancelId(null);
+      setResettingData(false);
     }
   };
 
@@ -575,15 +647,8 @@ export function AdminPanel({
     id: AdminOrderQuickFilter;
     label: string;
     count: number;
-    urgent?: boolean;
   }> = [
     { id: 'all', label: 'Semua', count: orderFilterCounts.all },
-    {
-      id: 'cancel_requests',
-      label: 'Pengajuan Batal',
-      count: orderFilterCounts.cancel_requests,
-      urgent: orderFilterCounts.cancel_requests > 0,
-    },
     {
       id: 'awaiting_action',
       label: 'Menunggu Konfirmasi',
@@ -592,7 +657,6 @@ export function AdminPanel({
     { id: 'Diproses', label: 'Diproses', count: orderFilterCounts.Diproses },
     { id: 'Dikirim', label: 'Dikirim', count: orderFilterCounts.Dikirim },
     { id: 'Selesai', label: 'Selesai', count: orderFilterCounts.Selesai },
-    { id: 'Dibatalkan', label: 'Dibatalkan', count: orderFilterCounts.Dibatalkan },
   ];
 
   return (
@@ -643,12 +707,7 @@ export function AdminPanel({
             }`}
           >
             <PackageCheck className="w-3.5 h-3.5 text-[#8f6c43]" />
-            <span>
-              Pesanan ({adminOrders.length})
-              {pendingCancelOrders.length > 0
-                ? ` · ${pendingCancelOrders.length} Batal`
-                : ''}
-            </span>
+            <span>Pesanan ({adminOrders.length})</span>
           </button>
 
           <button
@@ -693,30 +752,7 @@ export function AdminPanel({
       </div>
 
       {activeTab === 'dashboard' && (
-        <div className="space-y-4">
-          {pendingCancelOrders.length > 0 && (
-            <div className="bg-[#faf6ef] border border-[#e7dcc7] rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="flex items-start gap-2.5">
-                <AlertCircle className="w-4 h-4 text-[#9f2f2f] shrink-0 mt-0.5" />
-                <div>
-                  <p className="text-xs sm:text-sm font-semibold text-[#181514]">
-                    {pendingCancelOrders.length} pengajuan pembatalan menunggu konfirmasi Admin
-                  </p>
-                  <p className="text-xs text-[#6b655f]">
-                    Konfirmasi hanya dapat dilakukan satu kali sesuai alur pesanan.
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => handleOpenOrdersWithFilter('cancel_requests')}
-                className="min-h-[40px] px-4 py-2 bg-[#181514] hover:bg-[#5c2b35] text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer shrink-0 self-start sm:self-auto whitespace-nowrap"
-              >
-                Tinjau Pembatalan
-              </button>
-            </div>
-          )}
-
+        <div className="space-y-5">
           <AdminSalesDashboard
             products={products}
             orders={adminOrders}
@@ -727,6 +763,156 @@ export function AdminPanel({
             onEditProduct={onOpenEditProduct}
             onOpenOrdersFilter={handleOpenOrdersWithFilter}
           />
+
+          <section className="bg-white border border-[#e4e0d8] rounded-2xl p-5 sm:p-6 space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[#efece5]">
+              <div>
+                <p className="text-[11px] uppercase tracking-[0.16em] text-[#9f2f2f] font-semibold">
+                  Pemeliharaan Data Admin
+                </p>
+                <h3 className="font-serif text-xl sm:text-2xl font-semibold text-[#181514]">
+                  Reset Data Dashboard & Toko
+                </h3>
+                <p className="text-xs text-[#6b655f] mt-0.5">
+                  Pilih kelompok data yang ingin dikembalikan ke kondisi awal atau dibersihkan.
+                </p>
+              </div>
+              <RotateCcw className="w-5 h-5 text-[#9f2f2f] shrink-0 hidden sm:block" />
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <label
+                className={`border rounded-xl p-4 space-y-1.5 cursor-pointer transition-colors ${
+                  resetOrdersChecked
+                    ? 'bg-[#fbf7f6] border-[#d6b3b0]'
+                    : 'bg-[#fafaf8] border-[#e4e0d8] hover:border-[#cfc7bb]'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-[#181514]">
+                    Pesanan & Penjualan
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={resetOrdersChecked}
+                    disabled={resettingData}
+                    onChange={(e) => {
+                      setResetOrdersChecked(e.target.checked);
+                      setConfirmingReset(false);
+                    }}
+                    className="w-4 h-4 accent-[#5c2b35]"
+                  />
+                </div>
+                <p className="text-[11px] text-[#6b655f] leading-relaxed">
+                  Hapus seluruh riwayat pesanan ({adminOrders.length}) dan reset angka terjual ke 0.
+                </p>
+              </label>
+
+              <label
+                className={`border rounded-xl p-4 space-y-1.5 cursor-pointer transition-colors ${
+                  resetReviewsChecked
+                    ? 'bg-[#fbf7f6] border-[#d6b3b0]'
+                    : 'bg-[#fafaf8] border-[#e4e0d8] hover:border-[#cfc7bb]'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-[#181514]">
+                    Ulasan Pelanggan
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={resetReviewsChecked}
+                    disabled={resettingData}
+                    onChange={(e) => {
+                      setResetReviewsChecked(e.target.checked);
+                      setConfirmingReset(false);
+                    }}
+                    className="w-4 h-4 accent-[#5c2b35]"
+                  />
+                </div>
+                <p className="text-[11px] text-[#6b655f] leading-relaxed">
+                  Hapus seluruh ulasan masuk ({allReviews.length}) dan reset rating kustom produk.
+                </p>
+              </label>
+
+              <label
+                className={`border rounded-xl p-4 space-y-1.5 cursor-pointer transition-colors ${
+                  resetCatalogChecked
+                    ? 'bg-[#fbf7f6] border-[#d6b3b0]'
+                    : 'bg-[#fafaf8] border-[#e4e0d8] hover:border-[#cfc7bb]'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-[#181514]">
+                    Katalog, Stok & Beranda
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={resetCatalogChecked}
+                    disabled={resettingData}
+                    onChange={(e) => {
+                      setResetCatalogChecked(e.target.checked);
+                      setConfirmingReset(false);
+                    }}
+                    className="w-4 h-4 accent-[#5c2b35]"
+                  />
+                </div>
+                <p className="text-[11px] text-[#6b655f] leading-relaxed">
+                  Kembalikan 8 parfum awal, stok awal, serta foto & slide banner default.
+                </p>
+              </label>
+            </div>
+
+            {confirmingReset ? (
+              <div className="bg-[#fdeceb] border border-[#f2c6c2] rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-start gap-2.5 text-xs text-[#8d2f2f]">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <p className="leading-relaxed">
+                    Data terpilih akan dihapus dan dikembalikan secara permanen di Firestore serta browser. Yakin lanjutkan?
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto">
+                  <button
+                    type="button"
+                    disabled={resettingData}
+                    onClick={() => setConfirmingReset(false)}
+                    className="min-h-[40px] px-3.5 py-2 bg-white border border-[#e4e0d8] text-xs font-semibold text-[#3f3a36] rounded-xl cursor-pointer disabled:opacity-50"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="button"
+                    disabled={resettingData}
+                    onClick={() => void handleExecuteDataReset()}
+                    className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 bg-[#9f2f2f] hover:bg-[#7d2222] text-white text-xs font-semibold rounded-xl cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>{resettingData ? 'Mereset Data...' : 'Ya, Reset Permanen'}</span>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <p className="text-xs text-[#6b655f]">
+                  {!resetOrdersChecked && !resetReviewsChecked && !resetCatalogChecked
+                    ? 'Pilih minimal satu kategori data di atas untuk mengaktifkan tombol reset.'
+                    : 'Anda akan diminta konfirmasi satu langkah lagi sebelum data dihapus.'}
+                </p>
+                <button
+                  type="button"
+                  disabled={
+                    resettingData ||
+                    (!resetOrdersChecked && !resetReviewsChecked && !resetCatalogChecked)
+                  }
+                  onClick={() => setConfirmingReset(true)}
+                  className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 bg-[#fbefee] hover:bg-[#f6dfdd] border border-[#e7c4c1] text-[#9f2f2f] text-xs font-semibold rounded-xl transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Reset Data Terpilih</span>
+                </button>
+              </div>
+            )}
+          </section>
         </div>
       )}
 
@@ -1074,12 +1260,9 @@ export function AdminPanel({
                     className={`min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
                       isSelected
                         ? 'bg-white text-[#181514] shadow-xs'
-                        : tab.urgent
-                          ? 'text-[#9f2f2f] hover:bg-white/60'
-                          : 'text-[#5b554f] hover:text-[#181514]'
+                        : 'text-[#5b554f] hover:text-[#181514]'
                     }`}
                   >
-                    {tab.urgent && <AlertCircle className="w-3.5 h-3.5 shrink-0" />}
                     <span>
                       {tab.count > 0 ? `${tab.label} (${tab.count})` : tab.label}
                     </span>
@@ -1131,10 +1314,6 @@ export function AdminPanel({
           ) : (
             <div className="space-y-3.5">
               {filteredAdminOrders.map((order) => {
-                const isCancelRequested =
-                  order.cancelStatus === 'requested' &&
-                  order.status !== 'Dibatalkan' &&
-                  order.status !== 'Selesai';
                 const isPaid =
                   order.paymentStatus === 'paid' ||
                   order.status === 'Diproses' ||
@@ -1145,18 +1324,11 @@ export function AdminPanel({
                 const stepIndex = getWorkflowStepIndex(order.status);
                 const nextAction = getNextWorkflowAction(order);
                 const isConfirming = confirmingOrderId === order.id;
-                const isResolvingCancel = resolvingCancelId === order.id;
-                const canDirectCancel =
-                  !isCancelRequested &&
-                  (order.status === 'Menunggu pembayaran' ||
-                    order.status === 'Menunggu konfirmasi');
 
                 return (
                   <article
                     key={order.id}
-                    className={`bg-white border rounded-2xl overflow-hidden transition-colors ${
-                      isCancelRequested ? 'border-[#d6a99c]' : 'border-[#e4e0d8]'
-                    }`}
+                    className="bg-white border border-[#e4e0d8] rounded-2xl overflow-hidden transition-colors"
                   >
                     <div className="px-4 sm:px-6 py-3.5 bg-[#fafaf8] border-b border-[#efece5] flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs">
@@ -1185,9 +1357,7 @@ export function AdminPanel({
                               ? 'text-[#1f7a47]'
                               : order.status === 'Dikirim'
                                 ? 'text-[#285d7a]'
-                                : isCancelRequested
-                                  ? 'text-[#9f2f2f]'
-                                  : 'text-[#5c2b35]'
+                                : 'text-[#5c2b35]'
                         }`}
                       >
                         {order.status === 'Dibatalkan' ? (
@@ -1199,11 +1369,7 @@ export function AdminPanel({
                         ) : (
                           <Clock3 className="w-3.5 h-3.5 shrink-0" />
                         )}
-                        <span>
-                          {isCancelRequested
-                            ? `${order.status} · Pengajuan Batal`
-                            : order.status}
-                        </span>
+                        <span>{order.status}</span>
                       </div>
                     </div>
 
@@ -1293,88 +1459,6 @@ export function AdminPanel({
                         </div>
                       )}
 
-                      {isCancelRequested && (
-                        <div className="bg-[#faf6ef] border border-[#e7dcc7] rounded-xl p-4 space-y-3">
-                          <div className="flex items-start justify-between gap-3">
-                            <div className="space-y-1">
-                              <p className="text-xs font-semibold text-[#9f2f2f] flex items-center gap-1.5">
-                                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                                <span>Pengajuan Pembatalan Pelanggan (Konfirmasi 1x)</span>
-                              </p>
-                              <p className="text-xs sm:text-sm text-[#181514]">
-                                "{order.cancelReason || 'Tidak ada alasan tertulis.'}"
-                              </p>
-                              {isPaid && (
-                                <p className="text-[11px] text-[#6b655f]">
-                                  Pesanan ini sudah dibayar — jika disetujui, status pembayaran otomatis ditandai sebagai Dana Dikembalikan (refunded).
-                                </p>
-                              )}
-                            </div>
-                          </div>
-
-                          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-                            <input
-                              type="text"
-                              maxLength={LIMITS.MAX_CANCEL_NOTE_LENGTH}
-                              value={cancelAdminNotes[order.id] ?? ''}
-                              onChange={(e) =>
-                                setCancelAdminNotes((prev) => ({
-                                  ...prev,
-                                  [order.id]: e.target.value,
-                                }))
-                              }
-                              placeholder="Catatan keputusan admin (opsional)..."
-                              className="flex-1 min-h-[40px] px-3 py-2 text-base sm:text-xs bg-white border border-[#ded9cf] rounded-lg focus:outline-none focus:border-[#5c2b35]"
-                            />
-
-                            <div className="flex items-center gap-2 shrink-0">
-                              <button
-                                type="button"
-                                disabled={isResolvingCancel}
-                                onClick={() => void handleResolveCancelRequest(order, 'rejected')}
-                                className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 bg-white border border-[#ded9cf] hover:border-[#181514] text-xs font-semibold text-[#181514] rounded-lg cursor-pointer disabled:opacity-50"
-                              >
-                                <X className="w-3.5 h-3.5" />
-                                <span>Tolak Batal</span>
-                              </button>
-
-                              <button
-                                type="button"
-                                disabled={isResolvingCancel}
-                                onClick={() => void handleResolveCancelRequest(order, 'approved')}
-                                className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-[#9f2f2f] hover:bg-[#7d2222] text-white text-xs font-semibold rounded-lg cursor-pointer disabled:opacity-50"
-                              >
-                                <Check className="w-3.5 h-3.5" />
-                                <span>
-                                  {isResolvingCancel ? 'Memproses...' : 'Setujui Batalkan'}
-                                </span>
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-                      )}
-
-                      {!isCancelRequested && order.cancelReason && (
-                        <div className="bg-[#f7f5f0] border border-[#e8e4dc] rounded-xl px-3.5 py-2.5 text-xs text-[#5b554f] space-y-0.5">
-                          <p>
-                            <strong className="text-[#181514]">
-                              {order.cancelStatus === 'approved'
-                                ? 'Pembatalan Disetujui'
-                                : order.cancelStatus === 'rejected'
-                                  ? 'Pembatalan Ditolak'
-                                  : 'Alasan Pembatalan'}
-                              :
-                            </strong>{' '}
-                            "{order.cancelReason}"
-                          </p>
-                          {order.cancelAdminNote && (
-                            <p className="text-[#6b655f]">
-                              Catatan Admin: "{order.cancelAdminNote}"
-                            </p>
-                          )}
-                        </div>
-                      )}
-
                       <div className="pt-2 border-t border-[#efece5] flex flex-wrap items-center justify-between gap-2.5">
                         {isTerminal ? (
                           <div className="inline-flex items-center gap-1.5 text-xs font-medium text-[#6b655f]">
@@ -1382,13 +1466,9 @@ export function AdminPanel({
                             <span>
                               {order.status === 'Selesai'
                                 ? 'Pesanan selesai dan terkonfirmasi final.'
-                                : 'Pesanan dibatalkan dan terkunci.'}
+                                : 'Status pesanan kedaluwarsa / tidak selesai.'}
                             </span>
                           </div>
-                        ) : isCancelRequested ? (
-                          <p className="text-xs text-[#8f6c43] font-medium">
-                            Selesaikan konfirmasi pembatalan di atas sebelum melanjutkan pengiriman.
-                          </p>
                         ) : (
                           <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto sm:ml-auto justify-end">
                             {order.payment === MIDTRANS_PAYMENT_METHOD &&
@@ -1405,37 +1485,6 @@ export function AdminPanel({
                                   </span>
                                 </button>
                               )}
-
-                            {canDirectCancel &&
-                              (confirmDirectCancelId === order.id ? (
-                                <div className="inline-flex items-center gap-1.5">
-                                  <button
-                                    type="button"
-                                    disabled={isConfirming}
-                                    onClick={() => void handleDirectCancelOrder(order)}
-                                    className="min-h-[40px] px-3.5 py-2 bg-[#9f2f2f] hover:bg-[#7d2222] text-white text-xs font-semibold rounded-xl cursor-pointer disabled:opacity-50"
-                                  >
-                                    Ya, Batalkan
-                                  </button>
-                                  <button
-                                    type="button"
-                                    disabled={isConfirming}
-                                    onClick={() => setConfirmDirectCancelId(null)}
-                                    className="min-h-[40px] px-3 py-2 bg-[#f3f1ed] text-[#3f3a36] text-xs font-semibold rounded-xl cursor-pointer"
-                                  >
-                                    Batal
-                                  </button>
-                                </div>
-                              ) : (
-                                <button
-                                  type="button"
-                                  disabled={isConfirming}
-                                  onClick={() => setConfirmDirectCancelId(order.id)}
-                                  className="min-h-[40px] px-3.5 py-2 text-xs font-semibold text-[#9f2f2f] bg-[#fbefee] hover:bg-[#f6dfdd] rounded-xl cursor-pointer disabled:opacity-50"
-                                >
-                                  Batalkan
-                                </button>
-                              ))}
 
                             {nextAction && (
                               <button

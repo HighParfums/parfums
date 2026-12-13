@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  AlertCircle,
   ArrowLeft,
   ArrowUpRight,
   CheckCircle2,
@@ -11,7 +10,6 @@ import {
   RefreshCw,
   ShoppingBag,
   Truck,
-  X,
   XCircle,
 } from 'lucide-react';
 import {
@@ -28,7 +26,6 @@ import { useAuth } from '../context/AuthContext';
 import { db } from '../firebase';
 import {
   ADMIN_WHATSAPP_NUMBER,
-  buildCancelOrderWhatsAppUrl,
   buildDanaWhatsAppUrl,
   DANA_PAYMENT_METHOD,
   formatPaymentStatusLabel,
@@ -65,6 +62,7 @@ interface OrdersPageProps {
   onBackToStore: () => void;
   onExploreCatalog: () => void;
   onShowToast: (message: string) => void;
+  embedded?: boolean;
 }
 
 function getOrderTimestampSeconds(order: Order): number {
@@ -89,13 +87,6 @@ function getStatusPresentation(order: Order): {
   toneClass: string;
   Icon: typeof Clock3;
 } {
-  if (order.cancelStatus === 'requested' && order.status !== 'Dibatalkan') {
-    return {
-      label: `${order.status} · Menunggu Konfirmasi Batal`,
-      toneClass: 'text-[#8f6c43]',
-      Icon: AlertCircle,
-    };
-  }
   switch (order.status) {
     case 'Menunggu pembayaran':
       return {
@@ -147,6 +138,7 @@ export function OrdersPage({
   onBackToStore,
   onExploreCatalog,
   onShowToast,
+  embedded = false,
 }: OrdersPageProps) {
   const { user, authReady, authLoading, loginWithGoogle } = useAuth();
 
@@ -154,9 +146,6 @@ export function OrdersPage({
   const [loadingOrders, setLoadingOrders] = useState(false);
   const [activeFilter, setActiveFilter] = useState<OrderFilterTab>('all');
   const [busyOrderId, setBusyOrderId] = useState<string | null>(null);
-  const [cancelModalOrder, setCancelModalOrder] = useState<Order | null>(null);
-  const [cancelReasonDraft, setCancelReasonDraft] = useState('');
-  const [submittingCancel, setSubmittingCancel] = useState(false);
   const [sandboxModalOrder, setSandboxModalOrder] = useState<{
     orderId: string;
     midtransOrderId: string;
@@ -262,72 +251,6 @@ export function OrdersPage({
         return orders;
     }
   }, [orders, activeFilter]);
-
-  const handleOpenCancelModal = (order: Order) => {
-    setCancelModalOrder(order);
-    setCancelReasonDraft('');
-  };
-
-  const handleSubmitCancelRequest = async (event: React.FormEvent) => {
-    event.preventDefault();
-    if (!cancelModalOrder) return;
-    if (!user || !user.emailVerified) {
-      onShowToast('Masuk dengan akun Google terverifikasi untuk mengajukan pembatalan.');
-      return;
-    }
-
-    const liveOrder = orders.find((o) => o.id === cancelModalOrder.id) ?? cancelModalOrder;
-    const isEligibleStatus =
-      liveOrder.status === 'Menunggu pembayaran' ||
-      liveOrder.status === 'Menunggu konfirmasi' ||
-      liveOrder.status === 'Diproses';
-
-    if (!isEligibleStatus) {
-      setCancelModalOrder(null);
-      onShowToast('Pesanan ini sudah diproses kirim/selesai dan tidak dapat dibatalkan.');
-      return;
-    }
-
-    if (liveOrder.cancelStatus && liveOrder.cancelStatus !== 'none') {
-      setCancelModalOrder(null);
-      onShowToast('Pengajuan pembatalan untuk pesanan ini sudah pernah diproses.');
-      return;
-    }
-
-    const cleanReason = sanitizeText(cancelReasonDraft, LIMITS.MAX_CANCEL_REASON_LENGTH);
-    if (cleanReason.length < 5) {
-      onShowToast('Tuliskan alasan pembatalan minimal 5 karakter.');
-      return;
-    }
-
-    setSubmittingCancel(true);
-    try {
-      await updateDoc(doc(db, 'orders', liveOrder.id), {
-        cancelStatus: 'requested',
-        cancelReason: cleanReason,
-        cancelRequestedAt: new Date().toISOString(),
-        updatedAt: serverTimestamp(),
-      });
-      setCancelModalOrder(null);
-      setCancelReasonDraft('');
-      onShowToast('Pengajuan pembatalan dikirim ke Admin untuk dikonfirmasi.');
-    } catch (error) {
-      console.error('Gagal mengajukan pembatalan pesanan:', error);
-      const code =
-        typeof error === 'object' && error !== null && 'code' in error
-          ? String((error as { code?: unknown }).code ?? '')
-          : '';
-      if (code === 'permission-denied') {
-        onShowToast(
-          'Pengajuan ditolak sistem: status pesanan kemungkinan telah berubah atau sesi perlu dimuat ulang.',
-        );
-      } else {
-        onShowToast('Gagal mengirim pengajuan pembatalan. Coba lagi beberapa saat.');
-      }
-    } finally {
-      setSubmittingCancel(false);
-    }
-  };
 
   const handleSyncMidtransOrder = async (order: Order) => {
     if (!user) return;
@@ -526,38 +449,40 @@ export function OrdersPage({
   ];
 
   return (
-    <div className="max-w-5xl mx-auto w-full space-y-6 py-4 sm:py-6">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b border-[#e8e4dc]">
-        <div className="space-y-1.5">
-          <div className="flex items-center gap-2 text-xs text-[#6b655f]">
-            <button
-              type="button"
-              onClick={onBackToStore}
-              className="inline-flex items-center gap-1 hover:text-[#181514] cursor-pointer"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span>Beranda</span>
-            </button>
-            <span aria-hidden="true">/</span>
-            <span className="text-[#8f6c43] font-semibold">Pesanan Saya</span>
+    <div className={embedded ? 'w-full space-y-5' : 'max-w-5xl mx-auto w-full space-y-6 py-4 sm:py-6'}>
+      {!embedded && (
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b border-[#e8e4dc]">
+          <div className="space-y-1.5">
+            <div className="flex items-center gap-2 text-xs text-[#6b655f]">
+              <button
+                type="button"
+                onClick={onBackToStore}
+                className="inline-flex items-center gap-1 hover:text-[#181514] cursor-pointer"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Beranda</span>
+              </button>
+              <span aria-hidden="true">/</span>
+              <span className="text-[#8f6c43] font-semibold">Riwayat Pesanan</span>
+            </div>
+            <h1 className="font-serif text-3xl sm:text-4xl text-[#181514]">
+              Pesanan Saya
+            </h1>
+            <p className="text-xs sm:text-sm text-[#6b655f]">
+              Pantau status pembayaran, pengemasan, dan pengiriman parfum Anda secara realtime.
+            </p>
           </div>
-          <h1 className="font-serif text-3xl sm:text-4xl text-[#181514]">
-            Pesanan Saya
-          </h1>
-          <p className="text-xs sm:text-sm text-[#6b655f]">
-            Pantau status pembayaran, pengemasan, dan pengiriman parfum Anda secara realtime.
-          </p>
-        </div>
 
-        <button
-          type="button"
-          onClick={onExploreCatalog}
-          className="min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 bg-[#181514] hover:bg-[#5c2b35] text-white text-xs font-semibold rounded-xl cursor-pointer transition-colors self-start sm:self-auto shrink-0 whitespace-nowrap"
-        >
-          <ShoppingBag className="w-3.5 h-3.5" />
-          <span>Belanja Parfum</span>
-        </button>
-      </div>
+          <button
+            type="button"
+            onClick={onExploreCatalog}
+            className="min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 bg-[#181514] hover:bg-[#5c2b35] text-white text-xs font-semibold rounded-xl cursor-pointer transition-colors self-start sm:self-auto shrink-0 whitespace-nowrap"
+          >
+            <ShoppingBag className="w-3.5 h-3.5" />
+            <span>Belanja Parfum</span>
+          </button>
+        </div>
+      )}
 
       {!authReady ? (
         <div className="bg-white border border-[#e4e0d8] rounded-2xl p-10 text-center">
@@ -696,22 +621,10 @@ export function OrdersPage({
                 const isMidtrans = order.payment === MIDTRANS_PAYMENT_METHOD;
                 const isDana = order.payment === DANA_PAYMENT_METHOD;
                 const isAwaitingPayment = order.status === 'Menunggu pembayaran';
-                const isPaidOrder =
-                  order.paymentStatus === 'paid' || order.status === 'Diproses';
-                const isCancelRequested = order.cancelStatus === 'requested';
-                const isCancelRejected = order.cancelStatus === 'rejected';
-                const hasCancelDecision =
-                  isCancelRequested || isCancelRejected || order.cancelStatus === 'approved';
                 const canSendDanaWa =
                   isDana &&
                   order.status !== 'Dibatalkan' &&
-                  order.status !== 'Selesai' &&
-                  !isCancelRequested;
-                const canRequestCancel =
-                  (order.status === 'Menunggu pembayaran' ||
-                    order.status === 'Menunggu konfirmasi' ||
-                    order.status === 'Diproses') &&
-                  !hasCancelDecision;
+                  order.status !== 'Selesai';
                 const isBusy = busyOrderId === order.id;
                 const statusInfo = getStatusPresentation(order);
                 const StatusIcon = statusInfo.Icon;
@@ -800,78 +713,9 @@ export function OrdersPage({
                         </div>
                       </div>
 
-                      {isCancelRequested && (
-                        <div className="bg-[#faf6ef] border border-[#e7dcc7] rounded-xl p-3.5 space-y-2 text-xs">
-                          <div className="flex items-start gap-2.5">
-                            <AlertCircle className="w-4 h-4 text-[#8f6c43] shrink-0 mt-0.5" />
-                            <div className="space-y-1 min-w-0">
-                              <p className="font-semibold text-[#181514]">
-                                Menunggu konfirmasi pembatalan dari akun Admin
-                              </p>
-                              {order.cancelReason && (
-                                <p className="text-[#5b554f]">
-                                  Alasan Anda:{' '}
-                                  <span className="text-[#181514]">"{order.cancelReason}"</span>
-                                </p>
-                              )}
-                              {isPaidOrder && (
-                                <p className="text-[11px] text-[#6b655f]">
-                                  Pesanan ini sudah dibayar. Admin akan meninjau alasan Anda sebelum mengonfirmasi pembatalan dan pengembalian dana.
-                                </p>
-                              )}
-                            </div>
-                          </div>
-                          <a
-                            href={buildCancelOrderWhatsAppUrl({
-                              orderId: order.id,
-                              customerName: order.customerName,
-                              total: order.total,
-                              isPaid: isPaidOrder,
-                              reason: order.cancelReason || '-',
-                            })}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 bg-white border border-[#ded9cf] hover:border-[#1f7a47] text-[#1f7a47] text-[11px] font-semibold rounded-lg"
-                          >
-                            <MessageCircle className="w-3.5 h-3.5" />
-                            <span>Kirim Konfirmasi ke WhatsApp Admin</span>
-                          </a>
-                        </div>
-                      )}
-
-                      {isCancelRejected && order.status !== 'Dibatalkan' && (
-                        <div className="bg-[#fdf4f3] border border-[#edd5d3] rounded-xl p-3.5 text-xs space-y-1">
-                          <p className="font-semibold text-[#9f2f2f]">
-                            Pengajuan pembatalan ditolak oleh Admin
-                          </p>
-                          {order.cancelAdminNote && (
-                            <p className="text-[#5b554f]">
-                              Catatan Admin: "{order.cancelAdminNote}"
-                            </p>
-                          )}
-                        </div>
-                      )}
-
-                      {order.status === 'Dibatalkan' && order.cancelReason && (
-                        <div className="bg-[#f5f3ef] border border-[#e4e0d8] rounded-xl p-3.5 text-xs space-y-1">
-                          <p className="text-[#5b554f]">
-                            Alasan pembatalan:{' '}
-                            <span className="text-[#181514]">"{order.cancelReason}"</span>
-                          </p>
-                          {order.cancelAdminNote && (
-                            <p className="text-[#5b554f]">
-                              Catatan Admin:{' '}
-                              <span className="text-[#181514]">"{order.cancelAdminNote}"</span>
-                            </p>
-                          )}
-                        </div>
-                      )}
-
-                      {((isMidtrans && isAwaitingPayment && !isCancelRequested) ||
-                        canSendDanaWa ||
-                        canRequestCancel) && (
+                      {((isMidtrans && isAwaitingPayment) || canSendDanaWa) && (
                         <div className="pt-1 flex flex-wrap items-center gap-2">
-                          {isMidtrans && isAwaitingPayment && !isCancelRequested && (
+                          {isMidtrans && isAwaitingPayment && (
                             <>
                               <button
                                 type="button"
@@ -915,16 +759,6 @@ export function OrdersPage({
                               <span>Chat WhatsApp Admin ({ADMIN_WHATSAPP_NUMBER})</span>
                             </a>
                           )}
-                          {canRequestCancel && (
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() => handleOpenCancelModal(order)}
-                              className="min-h-[40px] px-4 py-2 text-xs font-semibold text-[#9f2f2f] bg-[#fbefee] hover:bg-[#f6dfdd] rounded-xl cursor-pointer disabled:opacity-50"
-                            >
-                              {isPaidOrder ? 'Ajukan Batal (Sudah Dibayar)' : 'Ajukan Batalkan'}
-                            </button>
-                          )}
                         </div>
                       )}
                     </div>
@@ -933,135 +767,6 @@ export function OrdersPage({
               })}
             </div>
           )}
-        </div>
-      )}
-
-      {cancelModalOrder && (
-        <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-[#181514]/60 backdrop-blur-[2px]"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Ajukan Pembatalan Pesanan"
-          onClick={(e) => {
-            if (e.target === e.currentTarget && !submittingCancel) {
-              setCancelModalOrder(null);
-            }
-          }}
-        >
-          <div className="w-full max-w-lg bg-[#fafaf8] border border-[#e4e0d8] rounded-t-2xl sm:rounded-2xl shadow-2xl overflow-hidden">
-            <div className="px-5 py-4 bg-white border-b border-[#e8e4dc] flex items-center justify-between gap-3">
-              <div>
-                <p className="text-[11px] uppercase tracking-[0.16em] text-[#8f6c43] font-semibold">
-                  Konfirmasi Pembatalan
-                </p>
-                <h3 className="font-serif text-xl font-semibold text-[#181514]">
-                  Ajukan Pembatalan Pesanan
-                </h3>
-              </div>
-              <button
-                type="button"
-                disabled={submittingCancel}
-                onClick={() => setCancelModalOrder(null)}
-                className="min-w-[40px] min-h-[40px] flex items-center justify-center text-[#5b554f] hover:text-[#181514] rounded-lg cursor-pointer"
-                aria-label="Tutup form pembatalan"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <form onSubmit={(e) => void handleSubmitCancelRequest(e)} className="p-5 space-y-4">
-              <div className="bg-white border border-[#e4e0d8] rounded-xl p-3.5 text-xs space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-[#6b655f]">
-                    Pesanan #{cancelModalOrder.id.slice(0, 12).toUpperCase()}
-                  </span>
-                  <span className="font-bold text-[#181514] tabular-nums">
-                    {formatRupiah(cancelModalOrder.total)}
-                  </span>
-                </div>
-                <p className="text-[#5b554f]">
-                  Status:{' '}
-                  <strong className="text-[#181514]">{cancelModalOrder.status}</strong> ·{' '}
-                  <span>{formatPaymentStatusLabel(cancelModalOrder.paymentStatus)}</span>
-                </p>
-              </div>
-
-              {(cancelModalOrder.paymentStatus === 'paid' ||
-                cancelModalOrder.status === 'Diproses') && (
-                <div className="bg-[#faf6ef] border border-[#e7dcc7] rounded-xl p-3 text-xs text-[#5b554f] leading-relaxed">
-                  Pesanan ini sudah dibayar. Tuliskan alasan pembatalan secara jelas agar akun Admin dapat memverifikasi dan memproses pengembalian dana Anda.
-                </div>
-              )}
-
-              <div className="space-y-1.5">
-                <span className="text-xs font-semibold text-[#3f3a36]">
-                  Pilih alasan cepat (opsional):
-                </span>
-                <div className="flex flex-wrap gap-1.5">
-                  {[
-                    'Salah pilih varian atau jumlah parfum',
-                    'Ingin ganti alamat atau kurir pengiriman',
-                    'Ingin ubah metode pembayaran',
-                    'Pesanan ganda / salah checkout',
-                  ].map((preset) => (
-                    <button
-                      key={preset}
-                      type="button"
-                      onClick={() => setCancelReasonDraft(preset)}
-                      className="px-2.5 py-1.5 text-[11px] font-medium bg-white border border-[#ded9cf] hover:border-[#5c2b35] text-[#3f3a36] rounded-lg cursor-pointer transition-colors"
-                    >
-                      {preset}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <label className="block space-y-1.5">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-semibold text-[#3f3a36]">
-                    Alasan Pembatalan (Wajib)
-                  </span>
-                  <span className="text-[#8a827a] tabular-nums">
-                    {cancelReasonDraft.length}/{LIMITS.MAX_CANCEL_REASON_LENGTH}
-                  </span>
-                </div>
-                <textarea
-                  rows={3}
-                  required
-                  minLength={5}
-                  maxLength={LIMITS.MAX_CANCEL_REASON_LENGTH}
-                  value={cancelReasonDraft}
-                  onChange={(e) => setCancelReasonDraft(e.target.value)}
-                  placeholder="Jelaskan alasan Anda membatalkan pesanan ini..."
-                  className="w-full px-3.5 py-2.5 text-base sm:text-sm bg-white border border-[#ded9cf] rounded-xl focus:outline-none focus:border-[#5c2b35]"
-                />
-              </label>
-
-              <p className="text-[11px] text-[#6b655f]">
-                Pembatalan tidak langsung membatalkan transaksi sebelum dikonfirmasi oleh akun Admin High Parfums.
-              </p>
-
-              <div className="flex items-center gap-2.5 pt-1">
-                <button
-                  type="button"
-                  disabled={submittingCancel}
-                  onClick={() => setCancelModalOrder(null)}
-                  className="min-h-[44px] px-4 py-2 bg-[#f3f1ed] hover:bg-[#e8e4dc] text-xs font-semibold text-[#3f3a36] rounded-xl cursor-pointer"
-                >
-                  Kembali
-                </button>
-                <button
-                  type="submit"
-                  disabled={submittingCancel}
-                  className="flex-1 min-h-[44px] px-5 py-2 bg-[#9f2f2f] hover:bg-[#7d2222] text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer disabled:opacity-50"
-                >
-                  {submittingCancel
-                    ? 'Mengirim ke Admin...'
-                    : 'Kirim Pengajuan Batal ke Admin'}
-                </button>
-              </div>
-            </form>
-          </div>
         </div>
       )}
 

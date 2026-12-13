@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react';
 import {
-  AlertCircle,
   ArrowUpRight,
   Edit3,
   Package,
@@ -24,7 +23,6 @@ type SalesTimeframe = 'all' | '30d' | '7d' | 'today';
 
 export type AdminOrderQuickFilter =
   | 'all'
-  | 'cancel_requests'
   | 'awaiting_action'
   | 'Diproses'
   | 'Dikirim'
@@ -129,7 +127,6 @@ export function AdminSalesDashboard({
     const midtransOrders = validOrders.filter((o) => o.payment === MIDTRANS_PAYMENT_METHOD);
     const danaOrders = validOrders.filter((o) => o.payment !== MIDTRANS_PAYMENT_METHOD);
 
-    const cancelRequestsCount = filteredOrders.filter((o) => o.cancelStatus === 'requested').length;
     const awaitingActionCount = filteredOrders.filter(
       (o) => o.status === 'Menunggu pembayaran' || o.status === 'Menunggu konfirmasi',
     ).length;
@@ -150,7 +147,6 @@ export function AdminSalesDashboard({
       midtransRevenue: midtransOrders.reduce((s, o) => s + Number(o.total || 0), 0),
       danaCount: danaOrders.length,
       danaRevenue: danaOrders.reduce((s, o) => s + Number(o.total || 0), 0),
-      cancelRequestsCount,
       awaitingActionCount,
       processingCount,
       shippedCount,
@@ -215,12 +211,6 @@ export function AdminSalesDashboard({
     tone: string;
   }> = [
     {
-      label: 'Pengajuan Pembatalan',
-      count: summary.cancelRequestsCount,
-      filter: 'cancel_requests',
-      tone: summary.cancelRequestsCount > 0 ? 'text-[#9f2f2f]' : 'text-[#6b655f]',
-    },
-    {
       label: 'Menunggu Bayar / Konfirmasi',
       count: summary.awaitingActionCount,
       filter: 'awaiting_action',
@@ -243,12 +233,6 @@ export function AdminSalesDashboard({
       count: summary.completedCount,
       filter: 'Selesai',
       tone: 'text-[#1f7a47]',
-    },
-    {
-      label: 'Dibatalkan',
-      count: summary.cancelledCount,
-      filter: 'Dibatalkan',
-      tone: 'text-[#6b655f]',
     },
   ];
 
@@ -328,7 +312,7 @@ export function AdminSalesDashboard({
               {summary.validOrdersCount.toLocaleString('id-ID')}
             </p>
             <p className="text-xs text-[#6b655f] tabular-nums">
-              {summary.completedCount} selesai · {summary.cancelledCount} batal
+              {summary.completedCount} selesai · {summary.processingCount + summary.shippedCount} berjalan
             </p>
           </div>
 
@@ -492,11 +476,8 @@ export function AdminSalesDashboard({
                   onClick={() => onOpenOrdersFilter?.(row.filter)}
                   className="w-full py-2.5 flex items-center justify-between gap-2 text-left hover:bg-[#fafaf8] -mx-2 px-2 rounded-lg transition-colors cursor-pointer"
                 >
-                  <span className="inline-flex items-center gap-2 text-xs font-medium text-[#3f3a36]">
-                    {row.filter === 'cancel_requests' && row.count > 0 && (
-                      <AlertCircle className="w-3.5 h-3.5 text-[#9f2f2f] shrink-0" />
-                    )}
-                    <span>{row.label}</span>
+                  <span className="text-xs font-medium text-[#3f3a36]">
+                    {row.label}
                   </span>
                   <span className={`text-sm font-bold tabular-nums ${row.tone}`}>
                     {row.count}

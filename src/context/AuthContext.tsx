@@ -47,7 +47,14 @@ interface AuthContextValue {
   updateShippingProfile: (input: {
     displayName: string;
     phone: string;
-    defaultAddress: string;
+    defaultAddress?: string;
+    alternatePhone?: string;
+    addressLabel?: string;
+    province?: string;
+    city?: string;
+    district?: string;
+    postalCode?: string;
+    deliveryNotes?: string;
   }) => Promise<void>;
   clearAuthError: () => void;
 }
@@ -105,10 +112,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         });
       } else {
         const existingData = snap.data() as UserProfile;
+        const preservedName =
+          sanitizeText(existingData.displayName || displayName, LIMITS.MAX_NAME_LENGTH) ||
+          displayName;
         if (syncedUidRef.current !== firebaseUser.uid) {
           await updateDoc(userRef, {
             email: firebaseUser.email,
-            displayName,
+            displayName: preservedName,
             photoURL,
             providerId,
             lastLoginAt: serverTimestamp(),
@@ -119,7 +129,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           ...existingData,
           uid: firebaseUser.uid,
           email: firebaseUser.email,
-          displayName,
+          displayName: preservedName,
           photoURL,
           providerId,
         });
@@ -193,7 +203,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const updateShippingProfile = useCallback(
-    async (input: { displayName: string; phone: string; defaultAddress: string }) => {
+    async (input: {
+      displayName: string;
+      phone: string;
+      defaultAddress?: string;
+      alternatePhone?: string;
+      addressLabel?: string;
+      province?: string;
+      city?: string;
+      district?: string;
+      postalCode?: string;
+      deliveryNotes?: string;
+    }) => {
       if (!user) return;
       const userPath = `users/${user.uid}`;
       const userRef = doc(db, 'users', user.uid);
@@ -202,25 +223,61 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         LIMITS.MAX_NAME_LENGTH,
       );
       const cleanPhone = sanitizeText(input.phone, LIMITS.MAX_PHONE_LENGTH);
-      const cleanAddress = sanitizeText(input.defaultAddress, LIMITS.MAX_ADDRESS_LENGTH);
+
+      const firestoreUpdate: Record<string, unknown> = {
+        displayName: cleanName,
+        phone: cleanPhone,
+        updatedAt: serverTimestamp(),
+      };
+      const localPatch: Partial<UserProfile> = {
+        displayName: cleanName,
+        phone: cleanPhone,
+      };
+
+      if (input.defaultAddress !== undefined) {
+        const val = sanitizeText(input.defaultAddress, LIMITS.MAX_ADDRESS_LENGTH);
+        firestoreUpdate.defaultAddress = val;
+        localPatch.defaultAddress = val;
+      }
+      if (input.alternatePhone !== undefined) {
+        const val = sanitizeText(input.alternatePhone, LIMITS.MAX_PHONE_LENGTH);
+        firestoreUpdate.alternatePhone = val;
+        localPatch.alternatePhone = val;
+      }
+      if (input.addressLabel !== undefined) {
+        const val = sanitizeText(input.addressLabel, LIMITS.MAX_ADDRESS_LABEL_LENGTH);
+        firestoreUpdate.addressLabel = val;
+        localPatch.addressLabel = val;
+      }
+      if (input.province !== undefined) {
+        const val = sanitizeText(input.province, LIMITS.MAX_REGION_LENGTH);
+        firestoreUpdate.province = val;
+        localPatch.province = val;
+      }
+      if (input.city !== undefined) {
+        const val = sanitizeText(input.city, LIMITS.MAX_REGION_LENGTH);
+        firestoreUpdate.city = val;
+        localPatch.city = val;
+      }
+      if (input.district !== undefined) {
+        const val = sanitizeText(input.district, LIMITS.MAX_REGION_LENGTH);
+        firestoreUpdate.district = val;
+        localPatch.district = val;
+      }
+      if (input.postalCode !== undefined) {
+        const val = sanitizeText(input.postalCode, LIMITS.MAX_POSTAL_CODE_LENGTH);
+        firestoreUpdate.postalCode = val;
+        localPatch.postalCode = val;
+      }
+      if (input.deliveryNotes !== undefined) {
+        const val = sanitizeText(input.deliveryNotes, LIMITS.MAX_DELIVERY_NOTES_LENGTH);
+        firestoreUpdate.deliveryNotes = val;
+        localPatch.deliveryNotes = val;
+      }
 
       try {
-        await updateDoc(userRef, {
-          displayName: cleanName,
-          phone: cleanPhone,
-          defaultAddress: cleanAddress,
-          updatedAt: serverTimestamp(),
-        });
-        setProfile((prev) =>
-          prev
-            ? {
-                ...prev,
-                displayName: cleanName,
-                phone: cleanPhone,
-                defaultAddress: cleanAddress,
-              }
-            : null,
-        );
+        await updateDoc(userRef, firestoreUpdate);
+        setProfile((prev) => (prev ? { ...prev, ...localPatch } : null));
       } catch (error) {
         handleFirestoreError(error, OperationType.UPDATE, userPath);
       }

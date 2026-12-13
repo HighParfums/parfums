@@ -1,6 +1,6 @@
 import { ShoppingBag } from 'lucide-react';
 
-export type NavPageId = 'home' | 'category' | 'orders' | 'about' | 'account' | 'admin';
+export type NavPageId = 'home' | 'category' | 'about' | 'orders' | 'account' | 'admin';
 
 interface NavbarProps {
   isAdmin: boolean;
@@ -9,8 +9,8 @@ interface NavbarProps {
   activeCategory: string;
   onNavigateHome: () => void;
   onSelectCategory: (category: 'Semua' | 'Pria' | 'Wanita') => void;
-  onNavigateOrders: () => void;
   onNavigateAbout: () => void;
+  onNavigateOrders: () => void;
   onNavigateAccount: () => void;
   onNavigateAdmin: () => void;
   onOpenCart: () => void;
@@ -23,8 +23,8 @@ export function Navbar({
   activeCategory,
   onNavigateHome,
   onSelectCategory,
-  onNavigateOrders,
   onNavigateAbout,
+  onNavigateOrders,
   onNavigateAccount,
   onNavigateAdmin,
   onOpenCart,
@@ -108,7 +108,7 @@ export function Navbar({
             onClick={onNavigateAccount}
             className={navLinkClass(activePage === 'account')}
           >
-            Akun
+            Profil
           </button>
           {isAdmin && (
             <button

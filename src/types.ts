@@ -19,8 +19,10 @@ export const LIMITS = {
   MAX_REVIEW_PHOTO_LENGTH: 150000,
   MAX_HERO_TITLE_LENGTH: 80,
   MAX_HERO_SUBTITLE_LENGTH: 180,
-  MAX_CANCEL_REASON_LENGTH: 400,
-  MAX_CANCEL_NOTE_LENGTH: 300,
+  MAX_ADDRESS_LABEL_LENGTH: 40,
+  MAX_REGION_LENGTH: 80,
+  MAX_POSTAL_CODE_LENGTH: 10,
+  MAX_DELIVERY_NOTES_LENGTH: 200,
 } as const;
 
 export const COURIER_OPTIONS = [
@@ -92,10 +94,46 @@ export interface UserProfile {
   photoURL?: string;
   providerId?: string;
   phone?: string;
+  alternatePhone?: string;
+  addressLabel?: string;
+  province?: string;
+  city?: string;
+  district?: string;
+  postalCode?: string;
   defaultAddress?: string;
+  deliveryNotes?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
   lastLoginAt?: unknown;
+}
+
+export function formatFullDeliveryAddress(
+  profile?: Partial<
+    Pick<
+      UserProfile,
+      'defaultAddress' | 'district' | 'city' | 'province' | 'postalCode' | 'deliveryNotes'
+    >
+  > | null,
+): string {
+  if (!profile) return '';
+  const base = (profile.defaultAddress ?? '').trim();
+  const regionParts = [
+    (profile.district ?? '').trim(),
+    (profile.city ?? '').trim(),
+    (profile.province ?? '').trim(),
+  ].filter(Boolean);
+  const postal = (profile.postalCode ?? '').trim();
+  const notes = (profile.deliveryNotes ?? '').trim();
+
+  const segments: string[] = [];
+  if (base) segments.push(base);
+  if (regionParts.length > 0) segments.push(regionParts.join(', '));
+  if (postal) segments.push(`Kode Pos ${postal}`);
+  const full = segments.join(' · ');
+  if (notes) {
+    return full ? `${full} (Catatan: ${notes})` : notes;
+  }
+  return full;
 }
 
 export interface OrderItem {
@@ -104,8 +142,6 @@ export interface OrderItem {
   price: number;
   quantity: number;
 }
-
-export type CancelRequestStatus = 'none' | 'requested' | 'approved' | 'rejected';
 
 export interface Order {
   id: string;
@@ -128,11 +164,6 @@ export interface Order {
   midtransSnapToken?: string;
   midtransRedirectUrl?: string;
   paidAt?: string;
-  cancelStatus?: CancelRequestStatus;
-  cancelReason?: string;
-  cancelRequestedAt?: string;
-  cancelAdminNote?: string;
-  cancelResolvedAt?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -243,27 +274,6 @@ export function buildDanaWhatsAppMessage(order: DanaWhatsAppOrderInput): string 
 
 export function buildDanaWhatsAppUrl(order: DanaWhatsAppOrderInput): string {
   const message = buildDanaWhatsAppMessage(order);
-  return `https://wa.me/${ADMIN_WHATSAPP_WA_NUMBER}?text=${encodeURIComponent(message)}`;
-}
-
-export function buildCancelOrderWhatsAppUrl(input: {
-  orderId: string;
-  customerName: string;
-  total: number;
-  isPaid: boolean;
-  reason: string;
-}): string {
-  const message = [
-    'Halo Admin High Parfums, saya mengajukan *Konfirmasi Pembatalan Pesanan*:',
-    '',
-    `ID Pesanan: #${input.orderId}`,
-    `Nama Pelanggan: ${input.customerName}`,
-    `Status Pembayaran: ${input.isPaid ? 'Sudah Dibayar' : 'Belum Dibayar'}`,
-    `Total Pesanan: ${formatRupiah(input.total)}`,
-    `Alasan Pembatalan: ${input.reason}`,
-    '',
-    'Mohon konfirmasi pembatalan pesanan saya melalui akun Admin. Terima kasih.',
-  ].join('\n');
   return `https://wa.me/${ADMIN_WHATSAPP_WA_NUMBER}?text=${encodeURIComponent(message)}`;
 }
 

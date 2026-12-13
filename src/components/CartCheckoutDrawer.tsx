@@ -23,6 +23,7 @@ import {
   buildDanaWhatsAppUrl,
   COURIER_OPTIONS,
   DANA_PAYMENT_METHOD,
+  formatFullDeliveryAddress,
   formatPaymentStatusLabel,
   formatRupiah,
   getProductDiscountInfo,
@@ -124,9 +125,10 @@ export function CartCheckoutDrawer({
 
   useEffect(() => {
     if (!open) return;
-    setCustomerName((prev) => prev || profile?.displayName || user?.displayName || '');
-    setPhone((prev) => prev || profile?.phone || '');
-    setAddress((prev) => prev || profile?.defaultAddress || '');
+    setCustomerName(profile?.displayName || user?.displayName || '');
+    setPhone(profile?.phone || '');
+    const fullSavedAddress = formatFullDeliveryAddress(profile);
+    setAddress(fullSavedAddress || profile?.defaultAddress || '');
 
     let active = true;
     void fetchMidtransConfig()
@@ -404,10 +406,11 @@ export function CartCheckoutDrawer({
       }
 
       if (saveAddressAsDefault) {
+        const formattedSaved = formatFullDeliveryAddress(profile);
         await updateShippingProfile({
           displayName: cleanName,
           phone: cleanPhone,
-          defaultAddress: cleanAddress,
+          ...(cleanAddress !== formattedSaved ? { defaultAddress: cleanAddress } : {}),
         }).catch(() => {
           // Shipping default save is best-effort after order succeeds
         });
