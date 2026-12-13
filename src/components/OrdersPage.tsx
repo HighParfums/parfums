@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Clock3,
   CreditCard,
+  ExternalLink,
   MessageCircle,
   Package,
   RefreshCw,
@@ -44,15 +45,12 @@ import {
 import {
   createMidtransTransaction,
   fetchMidtransConfig,
+  isAllowedMidtransRedirectUrl,
   openMidtransSnap,
   verifyMidtransStatus,
   type MidtransVerifyResponse,
 } from '../utils/midtrans';
 import { FragranceArtwork } from './FragranceArtwork';
-import {
-  MidtransPaymentModal,
-  type SandboxPaymentResult,
-} from './MidtransPaymentModal';
 
 type OrderFilterTab =
   | 'all'
@@ -152,14 +150,6 @@ export function OrdersPage({
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [activeFilter, setActiveFilter] = useState<OrderFilterTab>('all');
   const [busyOrderId, setBusyOrderId] = useState<string | null>(null);
-  const [sandboxModalOrder, setSandboxModalOrder] = useState<{
-    orderId: string;
-    midtransOrderId: string;
-    total: number;
-    email: string;
-    customerName: string;
-    notice?: string;
-  } | null>(null);
   const deletingExpiredIdsRef = useRef<Set<string>>(new Set());
 
   const productById = useMemo(() => {
@@ -293,7 +283,7 @@ export function OrdersPage({
     try {
       const cfg = await fetchMidtransConfig();
       if (!cfg.configured) {
-        onShowToast('Klik "Bayar Sekarang" untuk membuka popup pembayaran.');
+        onShowToast('Backend Midtrans belum terhubung. Setel VITE_MIDTRANS_API_URL ke URL backend Vercel Anda.');
         return;
       }
 
@@ -326,60 +316,15 @@ export function OrdersPage({
     }
   };
 
-  const handleSandboxModalComplete = async (result: SandboxPaymentResult) => {
-    const activeOrder = sandboxModalOrder;
-    setSandboxModalOrder(null);
-    if (!activeOrder) return;
-
-    if (result.outcome === 'close') {
-      onShowToast('Jendela pembayaran ditutup.');
-      return;
-    }
-
-    const isPaid = result.outcome === 'success';
-    const nextStatus = isPaid ? 'Diproses' : 'Menunggu pembayaran';
-    const nextPaymentStatus = isPaid ? 'paid' : 'pending';
-
-    try {
-      await updateDoc(doc(db, 'orders', activeOrder.orderId), {
-        status: nextStatus,
-        paymentStatus: nextPaymentStatus,
-        midtransOrderId: sanitizeText(activeOrder.midtransOrderId, LIMITS.MAX_MIDTRANS_ID_LENGTH),
-        midtransTransactionId: sanitizeText(result.transactionId || '', LIMITS.MAX_MIDTRANS_ID_LENGTH),
-        midtransPaymentType: sanitizeText(result.paymentType || '', LIMITS.MAX_PAYMENT_TYPE_LENGTH),
-        paidAt: sanitizeText(
-          isPaid ? result.settlementTime || new Date().toISOString() : '',
-          LIMITS.MAX_PAID_AT_LENGTH,
-        ),
-        updatedAt: serverTimestamp(),
-      });
-      onShowToast(
-        isPaid
-          ? 'Pembayaran berhasil dan terverifikasi.'
-          : 'Menunggu penyelesaian pembayaran.',
-      );
-    } catch (error) {
-      console.error('Gagal memperbarui status pembayaran:', error);
-      onShowToast('Status pembayaran gagal disimpan.');
-    }
-  };
-
   const handlePayWithMidtrans = async (order: Order) => {
     if (!user) return;
     setBusyOrderId(order.id);
     try {
       const cfg = await fetchMidtransConfig();
       if (!cfg.configured) {
-        const fallbackMidtransId =
-          order.midtransOrderId ||
-          `${order.id.slice(0, 32)}-${Date.now().toString(36)}`.slice(0, 50);
-        setSandboxModalOrder({
-          orderId: order.id,
-          midtransOrderId: fallbackMidtransId,
-          total: order.total,
-          email: order.customerEmail || user.email || '',
-          customerName: order.customerName || user.displayName || 'Pelanggan',
-        });
+        onShowToast(
+          'Backend Midtrans belum terhubung. Setel VITE_MIDTRANS_API_URL ke URL backend Vercel Anda (atau isi kunci Midtrans di server).',
+        );
         return;
       }
 
@@ -393,13 +338,12 @@ export function OrdersPage({
         const tx = await createMidtransTransaction(idToken, order.id);
         snapToken = tx.token;
         midtransOrderId = tx.midtransOrderId;
-        if (tx.snapJsUrl) {
-          snapCfg = {
-            ...cfg,
-            snapJsUrl: tx.snapJsUrl,
-            isProduction: tx.isProduction ?? cfg.isProduction,
-          };
-        }
+        snapCfg = {
+          ...cfg,
+          clientKey: tx.clientKey || cfg.clientKey,
+          snapJsUrl: tx.snapJsUrl || cfg.snapJsUrl,
+          isProduction: tx.isProduction ?? cfg.isProduction,
+        };
 
         await updateDoc(doc(db, 'orders', order.id), {
           midtransOrderId: sanitizeText(tx.midtransOrderId, LIMITS.MAX_MIDTRANS_ID_LENGTH),
@@ -439,18 +383,8 @@ export function OrdersPage({
       if (outcome.outcome === 'success' || verified?.paymentStatus === 'paid') {
         onShowToast('Pembayaran Midtrans berhasil dan terverifikasi.');
       } else if (outcome.outcome === 'error' || verified?.paymentStatus === 'failed') {
-        const reason = outcome.result?.status_message || 'Kendala dari jendela Snap Midtrans';
-        const fallbackMidtransId =
-          midtransOrderId ||
-          `${order.id.slice(0, 32)}-${Date.now().toString(36)}`.slice(0, 50);
-        setSandboxModalOrder({
-          orderId: order.id,
-          midtransOrderId: fallbackMidtransId,
-          total: order.total,
-          email: order.customerEmail || user.email || '',
-          customerName: order.customerName || user.displayName || 'Pelanggan',
-          notice: `Popup pembayaran dialihkan karena Midtrans Snap mengembalikan kendala (${reason}). Pilih metode di bawah untuk menyelesaikan pembayaran.`,
-        });
+        const reason = outcome.result?.status_message || 'Kendala dari jendela Snap Midtrans.';
+        onShowToast(`Midtrans Snap mengembalikan kendala: ${reason}`);
       } else if (outcome.outcome === 'pending' || verified?.paymentStatus === 'pending') {
         onShowToast('Menunggu penyelesaian pembayaran.');
       } else {
@@ -458,17 +392,7 @@ export function OrdersPage({
       }
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'Gagal membuka pembayaran Midtrans.';
-      const fallbackMidtransId =
-        order.midtransOrderId ||
-        `${order.id.slice(0, 32)}-${Date.now().toString(36)}`.slice(0, 50);
-      setSandboxModalOrder({
-        orderId: order.id,
-        midtransOrderId: fallbackMidtransId,
-        total: order.total,
-        email: order.customerEmail || user.email || '',
-        customerName: order.customerName || user.displayName || 'Pelanggan',
-        notice: `Popup pembayaran alternatif ditampilkan karena gateway mengembalikan kendala: ${msg}`,
-      });
+      onShowToast(msg);
     } finally {
       setBusyOrderId(null);
     }
@@ -778,6 +702,17 @@ export function OrdersPage({
                                 <RefreshCw className="w-3.5 h-3.5" />
                                 <span>Cek Status</span>
                               </button>
+                              {isAllowedMidtransRedirectUrl(order.midtransRedirectUrl) && (
+                                <a
+                                  href={order.midtransRedirectUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1.5 min-h-[40px] px-3 py-2 bg-white border border-[#ded9cf] hover:border-[#181514] text-xs font-semibold text-[#5c2b35] rounded-xl"
+                                >
+                                  <ExternalLink className="w-3.5 h-3.5" />
+                                  <span>Buka Halaman Midtrans</span>
+                                </a>
+                              )}
                             </>
                           )}
                           {canSendDanaWa && (
@@ -812,17 +747,6 @@ export function OrdersPage({
           )}
         </div>
       )}
-
-      <MidtransPaymentModal
-        open={Boolean(sandboxModalOrder)}
-        orderId={sandboxModalOrder?.orderId ?? ''}
-        midtransOrderId={sandboxModalOrder?.midtransOrderId ?? ''}
-        total={sandboxModalOrder?.total ?? 0}
-        customerName={sandboxModalOrder?.customerName ?? ''}
-        customerEmail={sandboxModalOrder?.email ?? ''}
-        notice={sandboxModalOrder?.notice}
-        onComplete={handleSandboxModalComplete}
-      />
     </div>
   );
 }

@@ -220,6 +220,7 @@ export default async function handler(req, res) {
       redirectUrl: safeRedirectUrl,
       midtransOrderId,
       grossAmount,
+      clientKey: settings.clientKey,
       isProduction: activeProduction,
       snapJsUrl: activeUrls.snapJsUrl,
     });

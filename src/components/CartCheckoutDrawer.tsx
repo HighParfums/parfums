@@ -48,10 +48,6 @@ import {
   type MidtransConfigResponse,
   type MidtransVerifyResponse,
 } from '../utils/midtrans';
-import {
-  MidtransPaymentModal,
-  type SandboxPaymentResult,
-} from './MidtransPaymentModal';
 
 export interface CartEntry {
   product: Product;
@@ -114,14 +110,6 @@ export function CartCheckoutDrawer({
   const [copiedDanaText, setCopiedDanaText] = useState(false);
   const [midtransConfig, setMidtransConfig] = useState<MidtransConfigResponse | null>(null);
   const [confirmedReceipt, setConfirmedReceipt] = useState<ConfirmedReceiptState | null>(null);
-  const [sandboxModalOrder, setSandboxModalOrder] = useState<{
-    orderId: string;
-    midtransOrderId: string;
-    total: number;
-    email: string;
-    customerName: string;
-    notice?: string;
-  } | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -230,7 +218,6 @@ export function CartCheckoutDrawer({
     snapToken: string,
     midtransOrderId: string,
     cfg: MidtransConfigResponse,
-    meta: { total: number; email: string; customerName: string },
   ) => {
     if (!user) return;
     const outcome = await openMidtransSnap(snapToken, cfg);
@@ -254,70 +241,20 @@ export function CartCheckoutDrawer({
     }
 
     if (outcome.outcome === 'error' || verified?.paymentStatus === 'failed') {
-      const reason = outcome.result?.status_message || 'Kendala dari jendela Snap Midtrans';
-      setSandboxModalOrder({
-        orderId,
-        midtransOrderId,
-        total: meta.total,
-        email: meta.email,
-        customerName: meta.customerName,
-        notice: `Popup pembayaran dialihkan karena Midtrans Snap mengembalikan kendala (${reason}). Pilih metode di bawah untuk menyelesaikan pembayaran.`,
-      });
+      const reason = outcome.result?.status_message || 'Kendala dari jendela Snap Midtrans.';
+      setConfirmedReceipt((prev) =>
+        prev && prev.orderId === orderId
+          ? {
+              ...prev,
+              gatewayError: `${reason} Gunakan tautan halaman pembayaran Midtrans di bawah atau klik "Bayar via Midtrans" untuk mencoba lagi.`,
+            }
+          : prev,
+      );
+      onShowToast(`Midtrans Snap mengembalikan kendala: ${reason}`);
       return;
     }
 
     onShowToast('Jendela pembayaran ditutup. Anda dapat melanjutkan bayar kapan saja.');
-  };
-
-  const handleSandboxModalComplete = async (result: SandboxPaymentResult) => {
-    const activeOrder = sandboxModalOrder;
-    setSandboxModalOrder(null);
-    if (!activeOrder) return;
-
-    if (result.outcome === 'close') {
-      onShowToast('Jendela pembayaran ditutup. Anda dapat melanjutkan bayar kapan saja.');
-      return;
-    }
-
-    const isPaid = result.outcome === 'success';
-    const nextStatus: OrderStatus = isPaid ? 'Diproses' : 'Menunggu pembayaran';
-    const nextPaymentStatus: PaymentStatus = isPaid ? 'paid' : 'pending';
-    const paymentType = sanitizeText(result.paymentType || '', LIMITS.MAX_PAYMENT_TYPE_LENGTH);
-    const txId = sanitizeText(result.transactionId || '', LIMITS.MAX_MIDTRANS_ID_LENGTH);
-    const paidAt = sanitizeText(
-      isPaid ? result.settlementTime || new Date().toISOString() : '',
-      LIMITS.MAX_PAID_AT_LENGTH,
-    );
-
-    await updateOrderDocSafe(activeOrder.orderId, {
-      status: nextStatus,
-      paymentStatus: nextPaymentStatus,
-      midtransOrderId: sanitizeText(activeOrder.midtransOrderId, LIMITS.MAX_MIDTRANS_ID_LENGTH),
-      midtransTransactionId: txId,
-      midtransPaymentType: paymentType,
-      paidAt,
-      updatedAt: serverTimestamp(),
-    });
-
-    setConfirmedReceipt((prev) =>
-      prev && prev.orderId === activeOrder.orderId
-        ? {
-            ...prev,
-            status: nextStatus,
-            paymentStatus: nextPaymentStatus,
-            midtransOrderId: activeOrder.midtransOrderId,
-            midtransTransactionId: txId || undefined,
-            midtransPaymentType: paymentType || undefined,
-            gatewayError: undefined,
-          }
-        : prev,
-    );
-
-    if (isPaid) {
-      onShowToast('Pembayaran berhasil dan terverifikasi.');
-    } else {
-      onShowToast('Menunggu penyelesaian pembayaran. Anda dapat melanjutkan kapan saja.');
-    }
   };
 
   const handlePlaceOrder = async (event: React.FormEvent) => {
@@ -481,30 +418,10 @@ export function CartCheckoutDrawer({
         setMidtransConfig(cfg);
 
         if (!cfg.configured) {
-          const sandboxMidtransId = `${docId.slice(0, 32)}-${Date.now().toString(36)}`.slice(0, 50);
-          await updateOrderDocSafe(docId, {
-            midtransOrderId: sanitizeText(sandboxMidtransId, LIMITS.MAX_MIDTRANS_ID_LENGTH),
-            paymentStatus: 'pending',
-            updatedAt: serverTimestamp(),
-          });
-
-          setConfirmedReceipt((prev) =>
-            prev
-              ? {
-                  ...prev,
-                  paymentStatus: 'pending',
-                  midtransOrderId: sandboxMidtransId,
-                }
-              : prev,
-          );
-
-          setSandboxModalOrder({
-            orderId: docId,
-            midtransOrderId: sandboxMidtransId,
-            total,
-            email: user.email,
-            customerName: cleanName,
-          });
+          const msg =
+            'Backend Midtrans belum terhubung. Setel VITE_MIDTRANS_API_URL ke URL backend Vercel Anda (atau isi kunci Midtrans di server).';
+          setConfirmedReceipt((prev) => (prev ? { ...prev, gatewayError: msg } : prev));
+          onShowToast(msg);
           return;
         }
 
@@ -519,13 +436,12 @@ export function CartCheckoutDrawer({
           updatedAt: serverTimestamp(),
         });
 
-        const snapCfg: MidtransConfigResponse = tx.snapJsUrl
-          ? {
-              ...cfg,
-              snapJsUrl: tx.snapJsUrl,
-              isProduction: tx.isProduction ?? cfg.isProduction,
-            }
-          : cfg;
+        const snapCfg: MidtransConfigResponse = {
+          ...cfg,
+          clientKey: tx.clientKey || cfg.clientKey,
+          snapJsUrl: tx.snapJsUrl || cfg.snapJsUrl,
+          isProduction: tx.isProduction ?? cfg.isProduction,
+        };
         setMidtransConfig(snapCfg);
 
         setConfirmedReceipt((prev) =>
@@ -542,34 +458,21 @@ export function CartCheckoutDrawer({
             : prev,
         );
 
-        await launchSnapPayment(docId, tx.token, tx.midtransOrderId, snapCfg, {
-          total,
-          email: user.email,
-          customerName: cleanName,
-        });
+        await launchSnapPayment(docId, tx.token, tx.midtransOrderId, snapCfg);
       } catch (midtransError) {
         const msg =
           midtransError instanceof Error
             ? midtransError.message
             : 'Gagal menghubungkan ke Midtrans.';
-        const fallbackMidtransId = `${docId.slice(0, 32)}-${Date.now().toString(36)}`.slice(0, 50);
         setConfirmedReceipt((prev) =>
           prev
             ? {
                 ...prev,
                 gatewayError: msg,
-                midtransOrderId: prev.midtransOrderId || fallbackMidtransId,
               }
             : prev,
         );
-        setSandboxModalOrder({
-          orderId: docId,
-          midtransOrderId: fallbackMidtransId,
-          total,
-          email: user.email,
-          customerName: cleanName,
-          notice: `Popup pembayaran alternatif ditampilkan karena gateway mengembalikan kendala: ${msg}`,
-        });
+        onShowToast(msg);
       }
     } finally {
       setSubmitting(false);
@@ -584,16 +487,10 @@ export function CartCheckoutDrawer({
       setMidtransConfig(cfg);
 
       if (!cfg.configured) {
-        const fallbackMidtransId =
-          confirmedReceipt.midtransOrderId ||
-          `${confirmedReceipt.orderId.slice(0, 32)}-${Date.now().toString(36)}`.slice(0, 50);
-        setSandboxModalOrder({
-          orderId: confirmedReceipt.orderId,
-          midtransOrderId: fallbackMidtransId,
-          total: confirmedReceipt.total,
-          email: confirmedReceipt.email,
-          customerName: confirmedReceipt.customerName || customerName || user.displayName || 'Pelanggan',
-        });
+        const msg =
+          'Backend Midtrans belum terhubung. Setel VITE_MIDTRANS_API_URL ke URL backend Vercel Anda (atau isi kunci Midtrans di server).';
+        setConfirmedReceipt((prev) => (prev ? { ...prev, gatewayError: msg } : prev));
+        onShowToast(msg);
         return;
       }
 
@@ -613,14 +510,13 @@ export function CartCheckoutDrawer({
         const tx = await createMidtransTransaction(idToken, confirmedReceipt.orderId);
         snapToken = tx.token;
         midtransOrderId = tx.midtransOrderId;
-        if (tx.snapJsUrl) {
-          snapCfg = {
-            ...cfg,
-            snapJsUrl: tx.snapJsUrl,
-            isProduction: tx.isProduction ?? cfg.isProduction,
-          };
-          setMidtransConfig(snapCfg);
-        }
+        snapCfg = {
+          ...cfg,
+          clientKey: tx.clientKey || cfg.clientKey,
+          snapJsUrl: tx.snapJsUrl || cfg.snapJsUrl,
+          isProduction: tx.isProduction ?? cfg.isProduction,
+        };
+        setMidtransConfig(snapCfg);
 
         await updateOrderDocSafe(confirmedReceipt.orderId, {
           midtransOrderId: sanitizeText(tx.midtransOrderId, LIMITS.MAX_MIDTRANS_ID_LENGTH),
@@ -645,31 +541,11 @@ export function CartCheckoutDrawer({
         );
       }
 
-      await launchSnapPayment(
-        confirmedReceipt.orderId,
-        snapToken,
-        midtransOrderId,
-        snapCfg,
-        {
-          total: confirmedReceipt.total,
-          email: confirmedReceipt.email,
-          customerName: confirmedReceipt.customerName || customerName || user.displayName || 'Pelanggan',
-        },
-      );
+      await launchSnapPayment(confirmedReceipt.orderId, snapToken, midtransOrderId, snapCfg);
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'Gagal membuka pembayaran Midtrans.';
-      const fallbackMidtransId =
-        confirmedReceipt.midtransOrderId ||
-        `${confirmedReceipt.orderId.slice(0, 32)}-${Date.now().toString(36)}`.slice(0, 50);
       setConfirmedReceipt((prev) => (prev ? { ...prev, gatewayError: msg } : prev));
-      setSandboxModalOrder({
-        orderId: confirmedReceipt.orderId,
-        midtransOrderId: fallbackMidtransId,
-        total: confirmedReceipt.total,
-        email: confirmedReceipt.email,
-        customerName: confirmedReceipt.customerName || customerName || user.displayName || 'Pelanggan',
-        notice: `Popup pembayaran alternatif ditampilkan karena gateway mengembalikan kendala: ${msg}`,
-      });
+      onShowToast(msg);
     } finally {
       setSyncingPayment(false);
     }
@@ -682,7 +558,7 @@ export function CartCheckoutDrawer({
       const cfg = midtransConfig ?? (await fetchMidtransConfig());
       setMidtransConfig(cfg);
       if (!cfg.configured) {
-        onShowToast('Klik "Bayar via Midtrans" untuk memilih metode dan menyelesaikan pembayaran.');
+        onShowToast('Backend Midtrans belum terhubung. Setel VITE_MIDTRANS_API_URL ke URL backend Vercel Anda.');
         return;
       }
 
@@ -1169,8 +1045,8 @@ export function CartCheckoutDrawer({
 
                   {isMidtransSelected ? (
                     midtransConfig && !midtransConfig.configured ? (
-                      <p className="text-[11px] leading-relaxed text-[#14467c] bg-[#eef5fc] px-3.5 py-2.5 border border-[#cfe0f3]">
-                        Popup pembayaran Midtrans siap digunakan: mendukung E-Wallet (GoPay, DANA, OVO, ShopeePay), QRIS, Virtual Account Bank, Kartu, Gerai Retail, dan PayLater.
+                      <p className="text-[11px] leading-relaxed text-[#8d2f2f] bg-[#fdeceb] px-3.5 py-2.5 border border-[#f2c6c2]">
+                        Gateway Midtrans belum terhubung. Setel URL backend Vercel (<span className="font-mono">VITE_MIDTRANS_API_URL</span>) atau kunci Midtrans di server sebelum melakukan pembayaran.
                       </p>
                     ) : (
                       <p className="text-[11px] leading-relaxed text-[#355647] bg-[#eef5f1] px-3.5 py-2.5 border border-[#cfe0d7]">
@@ -1204,17 +1080,6 @@ export function CartCheckoutDrawer({
           )}
         </div>
       </div>
-
-      <MidtransPaymentModal
-        open={Boolean(sandboxModalOrder)}
-        orderId={sandboxModalOrder?.orderId ?? ''}
-        midtransOrderId={sandboxModalOrder?.midtransOrderId ?? ''}
-        total={sandboxModalOrder?.total ?? 0}
-        customerName={sandboxModalOrder?.customerName ?? ''}
-        customerEmail={sandboxModalOrder?.email ?? ''}
-        notice={sandboxModalOrder?.notice}
-        onComplete={handleSandboxModalComplete}
-      />
     </div>
   );
 }

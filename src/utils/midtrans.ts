@@ -12,6 +12,7 @@ export interface MidtransTransactionResponse {
   redirectUrl: string;
   midtransOrderId: string;
   grossAmount: number;
+  clientKey?: string;
   isProduction?: boolean;
   snapJsUrl?: string;
 }

@@ -180,14 +180,10 @@ function parseFirestoreValue(raw) {
 }
 
 export async function fetchFirestoreDocument(collectionPath, docId, idToken) {
-  const projectId = cleanEnv(process.env.FIREBASE_PROJECT_ID);
-  const databaseId = cleanEnv(process.env.FIREBASE_DATABASE_ID) || '(default)';
-
-  if (!projectId) {
-    const err = new Error('FIREBASE_PROJECT_ID belum dikonfigurasi pada server.');
-    err.status = 500;
-    throw err;
-  }
+  const projectId = cleanEnv(process.env.FIREBASE_PROJECT_ID) || 'spiritual-computing-7lhpf';
+  const databaseId =
+    cleanEnv(process.env.FIREBASE_DATABASE_ID) ||
+    'ai-studio-parfums-07c389a1-271e-4a33-a4c4-972ded749b56';
 
   const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
     projectId,

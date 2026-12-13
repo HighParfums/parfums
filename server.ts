@@ -118,6 +118,41 @@ function getMidtransSettings(overrideProduction?: boolean) {
   };
 }
 
+function getExternalMidtransBackendUrl(): string {
+  const raw = cleanEnv(process.env.MIDTRANS_BACKEND_URL || process.env.VITE_MIDTRANS_API_URL);
+  if (!raw) return '';
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== 'https:' && parsed.hostname !== 'localhost') {
+      return '';
+    }
+    return parsed.origin + parsed.pathname.replace(/\/+$/, '');
+  } catch {
+    return '';
+  }
+}
+
+async function proxyMidtransRequest(
+  backendUrl: string,
+  endpoint: 'config' | 'create-transaction' | 'verify-status',
+  options: { method: 'GET' | 'POST'; idToken?: string; body?: unknown },
+): Promise<{ status: number; data: unknown }> {
+  const headers: Record<string, string> = {};
+  if (options.method === 'POST') {
+    headers['Content-Type'] = 'application/json';
+  }
+  if (options.idToken) {
+    headers.Authorization = `Bearer ${options.idToken}`;
+  }
+  const response = await fetch(`${backendUrl}/api/${endpoint}`, {
+    method: options.method,
+    headers,
+    body: options.method === 'POST' ? JSON.stringify(options.body ?? {}) : undefined,
+  });
+  const data = await response.json().catch(() => ({}));
+  return { status: response.status, data };
+}
+
 function isValidFirestoreId(value: unknown): value is string {
   return (
     typeof value === 'string' &&
@@ -287,8 +322,26 @@ async function startServer() {
     res.json({ ok: true });
   });
 
-  app.get('/api/midtrans/config', (_req: Request, res: Response) => {
+  app.get('/api/midtrans/config', async (_req: Request, res: Response) => {
     const settings = getMidtransSettings();
+    if (!settings.configured) {
+      const remoteUrl = getExternalMidtransBackendUrl();
+      if (remoteUrl) {
+        try {
+          const proxied = await proxyMidtransRequest(remoteUrl, 'config', { method: 'GET' });
+          res.status(proxied.status).json(proxied.data);
+          return;
+        } catch (err) {
+          res.status(502).json({
+            error:
+              err instanceof Error
+                ? `Gagal menghubungi backend Midtrans Vercel: ${err.message}`
+                : 'Gagal menghubungi backend Midtrans Vercel.',
+          });
+          return;
+        }
+      }
+    }
     res.json({
       configured: settings.configured,
       clientKey: settings.configured ? settings.clientKey : '',
@@ -309,9 +362,29 @@ async function startServer() {
 
       const settings = getMidtransSettings();
       if (!settings.configured) {
+        const remoteUrl = getExternalMidtransBackendUrl();
+        if (remoteUrl) {
+          try {
+            const proxied = await proxyMidtransRequest(remoteUrl, 'create-transaction', {
+              method: 'POST',
+              idToken: authUser.idToken,
+              body: req.body,
+            });
+            res.status(proxied.status).json(proxied.data);
+            return;
+          } catch (err) {
+            res.status(502).json({
+              error:
+                err instanceof Error
+                  ? `Gagal menghubungi backend Midtrans Vercel: ${err.message}`
+                  : 'Gagal menghubungi backend Midtrans Vercel.',
+            });
+            return;
+          }
+        }
         res.status(503).json({
           error:
-            'Gateway Midtrans belum dikonfigurasi. Tambahkan MIDTRANS_SERVER_KEY dan MIDTRANS_CLIENT_KEY di Secrets / .env.',
+            'Gateway Midtrans belum dikonfigurasi. Tambahkan MIDTRANS_BACKEND_URL / VITE_MIDTRANS_API_URL (URL Vercel) atau MIDTRANS_SERVER_KEY dan MIDTRANS_CLIENT_KEY.',
         });
         return;
       }
@@ -534,6 +607,7 @@ async function startServer() {
           redirectUrl: safeRedirectUrl,
           midtransOrderId,
           grossAmount,
+          clientKey: settings.clientKey,
           isProduction: activeProduction,
           snapJsUrl: activeUrls.snapJsUrl,
         });
@@ -561,9 +635,29 @@ async function startServer() {
 
       const settings = getMidtransSettings();
       if (!settings.configured) {
+        const remoteUrl = getExternalMidtransBackendUrl();
+        if (remoteUrl) {
+          try {
+            const proxied = await proxyMidtransRequest(remoteUrl, 'verify-status', {
+              method: 'POST',
+              idToken: authUser.idToken,
+              body: req.body,
+            });
+            res.status(proxied.status).json(proxied.data);
+            return;
+          } catch (err) {
+            res.status(502).json({
+              error:
+                err instanceof Error
+                  ? `Gagal menghubungi backend Midtrans Vercel: ${err.message}`
+                  : 'Gagal menghubungi backend Midtrans Vercel.',
+            });
+            return;
+          }
+        }
         res.status(503).json({
           error:
-            'Gateway Midtrans belum dikonfigurasi. Tambahkan MIDTRANS_SERVER_KEY dan MIDTRANS_CLIENT_KEY di Secrets / .env.',
+            'Gateway Midtrans belum dikonfigurasi. Tambahkan MIDTRANS_BACKEND_URL / VITE_MIDTRANS_API_URL (URL Vercel) atau MIDTRANS_SERVER_KEY dan MIDTRANS_CLIENT_KEY.',
         });
         return;
       }
