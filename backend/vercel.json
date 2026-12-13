@@ -1,0 +1,9 @@
+{
+  "version": 2,
+  "rewrites": [
+    { "source": "/api/midtrans/config", "destination": "/api/config" },
+    { "source": "/api/midtrans/create-transaction", "destination": "/api/create-transaction" },
+    { "source": "/api/midtrans/verify-status", "destination": "/api/verify-status" },
+    { "source": "/api/midtrans/notification", "destination": "/api/notification" }
+  ]
+}

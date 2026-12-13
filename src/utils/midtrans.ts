@@ -70,8 +70,16 @@ export function isAllowedMidtransRedirectUrl(url?: string | null): boolean {
   );
 }
 
+function getMidtransApiUrl(endpoint: 'config' | 'create-transaction' | 'verify-status'): string {
+  const customBase = (import.meta.env.VITE_MIDTRANS_API_URL ?? '').trim().replace(/\/+$/, '');
+  if (customBase) {
+    return `${customBase}/api/${endpoint}`;
+  }
+  return `/api/midtrans/${endpoint}`;
+}
+
 export async function fetchMidtransConfig(): Promise<MidtransConfigResponse> {
-  const res = await fetch('/api/midtrans/config');
+  const res = await fetch(getMidtransApiUrl('config'));
   if (!res.ok) {
     throw new Error('Gagal memuat konfigurasi Midtrans.');
   }
@@ -82,7 +90,7 @@ export async function createMidtransTransaction(
   idToken: string,
   orderId: string,
 ): Promise<MidtransTransactionResponse> {
-  const res = await fetch('/api/midtrans/create-transaction', {
+  const res = await fetch(getMidtransApiUrl('create-transaction'), {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -105,7 +113,7 @@ export async function verifyMidtransStatus(
   orderId: string,
   midtransOrderId?: string,
 ): Promise<MidtransVerifyResponse> {
-  const res = await fetch('/api/midtrans/verify-status', {
+  const res = await fetch(getMidtransApiUrl('verify-status'), {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',

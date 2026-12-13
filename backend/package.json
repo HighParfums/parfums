@@ -1,0 +1,14 @@
+{
+  "name": "high-parfums-midtrans-backend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Serverless Midtrans Snap backend for High Parfums (deployable from GitHub to Vercel).",
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "midtrans-client": "^1.4.3"
+  }
+}
