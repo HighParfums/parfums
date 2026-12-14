@@ -71,20 +71,147 @@ export function isAllowedMidtransRedirectUrl(url?: string | null): boolean {
   );
 }
 
-function getMidtransApiUrl(endpoint: 'config' | 'create-transaction' | 'verify-status'): string {
-  const customBase = (import.meta.env.VITE_MIDTRANS_API_URL ?? '').trim().replace(/\/+$/, '');
-  if (customBase) {
-    return `${customBase}/api/${endpoint}`;
+let activeBaseOverride: string | null = null;
+
+function normalizeBackendBaseUrl(raw?: string): string {
+  const trimmed = (raw ?? '').trim();
+  if (!trimmed) return '';
+
+  let normalized = trimmed;
+  if (!/^https?:\/\//i.test(normalized)) {
+    const isLocal = /^(localhost|127\.0\.0\.1)(:|\/|$)/i.test(normalized);
+    normalized = `${isLocal ? 'http' : 'https'}://${normalized}`;
+  }
+
+  normalized = normalized.replace(/\/+$/, '');
+  if (normalized.toLowerCase().endsWith('/api/midtrans')) {
+    normalized = normalized.slice(0, -'/api/midtrans'.length);
+  } else if (normalized.toLowerCase().endsWith('/api')) {
+    normalized = normalized.slice(0, -'/api'.length);
+  }
+  return normalized.replace(/\/+$/, '');
+}
+
+function buildMidtransUrl(
+  base: string,
+  endpoint: 'config' | 'create-transaction' | 'verify-status',
+): string {
+  if (base) {
+    return `${base}/api/${endpoint}`;
   }
   return `/api/midtrans/${endpoint}`;
 }
 
-export async function fetchMidtransConfig(): Promise<MidtransConfigResponse> {
-  const res = await fetch(getMidtransApiUrl('config'));
-  if (!res.ok) {
-    throw new Error('Gagal memuat konfigurasi Midtrans.');
+function getMidtransApiUrl(endpoint: 'config' | 'create-transaction' | 'verify-status'): string {
+  const customBase = normalizeBackendBaseUrl(import.meta.env.VITE_MIDTRANS_API_URL);
+  const resolvedBase = activeBaseOverride !== null ? activeBaseOverride : customBase;
+  return buildMidtransUrl(resolvedBase, endpoint);
+}
+
+async function parseMidtransJson<T extends Record<string, unknown>>(
+  res: Response,
+  fallbackError: string,
+): Promise<T> {
+  const rawText = await res.text();
+  let parsed: (T & { error?: unknown }) | null = null;
+
+  if (rawText.trim()) {
+    try {
+      const json = JSON.parse(rawText) as unknown;
+      if (json && typeof json === 'object' && !Array.isArray(json)) {
+        parsed = json as T & { error?: unknown };
+      }
+    } catch {
+      parsed = null;
+    }
   }
-  return (await res.json()) as MidtransConfigResponse;
+
+  if (!parsed) {
+    throw new Error(
+      `${fallbackError}: server mengembalikan respons tidak valid (HTTP ${res.status}).`,
+    );
+  }
+
+  if (!res.ok) {
+    const serverErr =
+      typeof parsed.error === 'string' && parsed.error.trim()
+        ? parsed.error.trim()
+        : `${fallbackError} (HTTP ${res.status}).`;
+    throw new Error(serverErr);
+  }
+
+  return parsed;
+}
+
+export function doesMidtransRedirectMatchMode(
+  redirectUrl: string | undefined,
+  isProduction: boolean,
+): boolean {
+  if (!redirectUrl) return true;
+  if (isProduction) {
+    return redirectUrl.startsWith('https://app.midtrans.com/');
+  }
+  return redirectUrl.startsWith('https://app.sandbox.midtrans.com/');
+}
+
+async function fetchConfigFromUrl(url: string): Promise<MidtransConfigResponse> {
+  const res = await fetch(url, { cache: 'no-store' });
+  const data = await parseMidtransJson<MidtransConfigResponse & Record<string, unknown>>(
+    res,
+    'Gagal memuat konfigurasi Midtrans',
+  );
+  if (typeof data.configured !== 'boolean') {
+    throw new Error('Respons konfigurasi Midtrans dari server tidak lengkap.');
+  }
+  return data;
+}
+
+export async function fetchMidtransConfig(): Promise<MidtransConfigResponse> {
+  const customBase = normalizeBackendBaseUrl(import.meta.env.VITE_MIDTRANS_API_URL);
+
+  if (customBase) {
+    let primaryError: Error | null = null;
+    let primaryConfig: MidtransConfigResponse | null = null;
+
+    try {
+      primaryConfig = await fetchConfigFromUrl(buildMidtransUrl(customBase, 'config'));
+      if (primaryConfig.configured) {
+        activeBaseOverride = customBase;
+        return primaryConfig;
+      }
+    } catch (err) {
+      primaryError =
+        err instanceof Error ? err : new Error('Gagal memuat konfigurasi Midtrans.');
+    }
+
+    try {
+      const sameOriginConfig = await fetchConfigFromUrl(buildMidtransUrl('', 'config'));
+      if (sameOriginConfig.configured) {
+        activeBaseOverride = '';
+        return sameOriginConfig;
+      }
+      if (!primaryConfig) {
+        activeBaseOverride = '';
+        return sameOriginConfig;
+      }
+    } catch {
+      // Ignore same-origin fallback failure if primary custom URL is the real target
+    }
+
+    if (primaryConfig) {
+      activeBaseOverride = customBase;
+      return primaryConfig;
+    }
+
+    throw new Error(
+      primaryError
+        ? `${primaryError.message} (${customBase})`
+        : `Gagal memuat konfigurasi Midtrans dari ${customBase}.`,
+    );
+  }
+
+  activeBaseOverride = '';
+  return await fetchConfigFromUrl(buildMidtransUrl('', 'config'));
 }
 
 export async function createMidtransTransaction(
@@ -100,11 +227,12 @@ export async function createMidtransTransaction(
     body: JSON.stringify({ orderId }),
   });
 
-  const data = (await res.json().catch(() => ({}))) as MidtransTransactionResponse & {
-    error?: string;
-  };
-  if (!res.ok || !data.token) {
-    throw new Error(data.error || 'Gagal membuat transaksi Midtrans.');
+  const data = await parseMidtransJson<MidtransTransactionResponse & Record<string, unknown>>(
+    res,
+    'Gagal membuat transaksi Midtrans',
+  );
+  if (!data.token) {
+    throw new Error('Server tidak mengembalikan token pembayaran Midtrans.');
   }
   return data;
 }
@@ -123,13 +251,10 @@ export async function verifyMidtransStatus(
     body: JSON.stringify({ orderId, midtransOrderId }),
   });
 
-  const data = (await res.json().catch(() => ({}))) as MidtransVerifyResponse & {
-    error?: string;
-  };
-  if (!res.ok) {
-    throw new Error(data.error || 'Gagal memeriksa status pembayaran Midtrans.');
-  }
-  return data;
+  return await parseMidtransJson<MidtransVerifyResponse & Record<string, unknown>>(
+    res,
+    'Gagal memeriksa status pembayaran Midtrans',
+  );
 }
 
 export async function loadMidtransSnapScript(

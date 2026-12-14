@@ -178,23 +178,24 @@ export function getMidtransSettings(overrideProduction) {
   const hasSandboxPrefix =
     serverKey.startsWith('SB-') || clientKey.startsWith('SB-');
   const hasProdPrefix =
-    serverKey.startsWith('Mid-') &&
-    clientKey.startsWith('Mid-') &&
+    (serverKey.startsWith('Mid-') || clientKey.startsWith('Mid-')) &&
     !hasSandboxPrefix;
 
-  const isEnvExplicit = hasSandboxPrefix;
+  const isEnvExplicit = hasSandboxPrefix || hasProdPrefix;
 
   let isProduction;
   if (typeof overrideProduction === 'boolean') {
     isProduction = overrideProduction;
   } else if (hasSandboxPrefix) {
     isProduction = false;
+  } else if (hasProdPrefix) {
+    isProduction = true;
   } else if (rawProd === 'true') {
     isProduction = true;
   } else if (rawProd === 'false') {
     isProduction = false;
   } else {
-    isProduction = hasProdPrefix;
+    isProduction = false;
   }
 
   return {

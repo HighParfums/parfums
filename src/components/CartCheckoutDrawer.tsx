@@ -43,6 +43,7 @@ import {
 } from '../types';
 import {
   createMidtransTransaction,
+  doesMidtransRedirectMatchMode,
   fetchMidtransConfig,
   isAllowedMidtransRedirectUrl,
   openMidtransSnap,
@@ -120,7 +121,32 @@ export function CartCheckoutDrawer({
   const [syncingPayment, setSyncingPayment] = useState(false);
   const [copiedDanaText, setCopiedDanaText] = useState(false);
   const [midtransConfig, setMidtransConfig] = useState<MidtransConfigResponse | null>(null);
+  const [midtransConfigError, setMidtransConfigError] = useState<string | null>(null);
+  const [loadingMidtransConfig, setLoadingMidtransConfig] = useState(false);
   const [confirmedReceipt, setConfirmedReceipt] = useState<ConfirmedReceiptState | null>(null);
+
+  const loadMidtransConfig = async (): Promise<MidtransConfigResponse | null> => {
+    setLoadingMidtransConfig(true);
+    setMidtransConfigError(null);
+    try {
+      const cfg = await fetchMidtransConfig();
+      setMidtransConfig(cfg);
+      return cfg;
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'Gagal memuat konfigurasi Midtrans dari server.';
+      setMidtransConfig({
+        configured: false,
+        clientKey: '',
+        isProduction: false,
+        snapJsUrl: 'https://app.sandbox.midtrans.com/snap/snap.js',
+      });
+      setMidtransConfigError(msg);
+      return null;
+    } finally {
+      setLoadingMidtransConfig(false);
+    }
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -130,19 +156,28 @@ export function CartCheckoutDrawer({
     setAddress(fullSavedAddress || profile?.defaultAddress || '');
 
     let active = true;
+    setLoadingMidtransConfig(true);
+    setMidtransConfigError(null);
     void fetchMidtransConfig()
       .then((cfg) => {
-        if (active) setMidtransConfig(cfg);
+        if (!active) return;
+        setMidtransConfig(cfg);
+        setMidtransConfigError(null);
       })
-      .catch(() => {
-        if (active) {
-          setMidtransConfig({
-            configured: false,
-            clientKey: '',
-            isProduction: false,
-            snapJsUrl: 'https://app.sandbox.midtrans.com/snap/snap.js',
-          });
-        }
+      .catch((err) => {
+        if (!active) return;
+        const msg =
+          err instanceof Error ? err.message : 'Gagal memuat konfigurasi Midtrans dari server.';
+        setMidtransConfig({
+          configured: false,
+          clientKey: '',
+          isProduction: false,
+          snapJsUrl: 'https://app.sandbox.midtrans.com/snap/snap.js',
+        });
+        setMidtransConfigError(msg);
+      })
+      .finally(() => {
+        if (active) setLoadingMidtransConfig(false);
       });
 
     return () => {
@@ -434,8 +469,9 @@ export function CartCheckoutDrawer({
       }
 
       try {
-        const cfg = midtransConfig?.configured ? midtransConfig : await fetchMidtransConfig();
+        const cfg = await fetchMidtransConfig();
         setMidtransConfig(cfg);
+        setMidtransConfigError(null);
 
         if (!cfg.configured) {
           const msg =
@@ -503,8 +539,9 @@ export function CartCheckoutDrawer({
     if (!confirmedReceipt || !user) return;
     setSyncingPayment(true);
     try {
-      const cfg = midtransConfig?.configured ? midtransConfig : await fetchMidtransConfig();
+      const cfg = await fetchMidtransConfig();
       setMidtransConfig(cfg);
+      setMidtransConfigError(null);
 
       if (!cfg.configured) {
         const msg =
@@ -518,15 +555,16 @@ export function CartCheckoutDrawer({
 
       let snapToken = confirmedReceipt.midtransSnapToken;
       let midtransOrderId = confirmedReceipt.midtransOrderId;
-      let snapCfg: MidtransConfigResponse = confirmedReceipt.midtransSnapJsUrl
-        ? {
-            ...cfg,
-            snapJsUrl: confirmedReceipt.midtransSnapJsUrl,
-            isProduction: confirmedReceipt.midtransIsProduction ?? cfg.isProduction,
-          }
-        : cfg;
+      const matchesCurrentMode =
+        (confirmedReceipt.midtransIsProduction === undefined ||
+          confirmedReceipt.midtransIsProduction === cfg.isProduction) &&
+        (!confirmedReceipt.midtransSnapJsUrl ||
+          confirmedReceipt.midtransSnapJsUrl === cfg.snapJsUrl) &&
+        doesMidtransRedirectMatchMode(confirmedReceipt.midtransRedirectUrl, cfg.isProduction);
 
-      if (!snapToken || !midtransOrderId) {
+      let snapCfg: MidtransConfigResponse = cfg;
+
+      if (!snapToken || !midtransOrderId || !matchesCurrentMode) {
         const tx = await createMidtransTransaction(idToken, confirmedReceipt.orderId);
         snapToken = tx.token;
         midtransOrderId = tx.midtransOrderId;
@@ -575,8 +613,9 @@ export function CartCheckoutDrawer({
     if (!confirmedReceipt || !user) return;
     setSyncingPayment(true);
     try {
-      const cfg = midtransConfig?.configured ? midtransConfig : await fetchMidtransConfig();
+      const cfg = await fetchMidtransConfig();
       setMidtransConfig(cfg);
+      setMidtransConfigError(null);
       if (!cfg.configured) {
         onShowToast('Backend Midtrans belum terhubung. Setel VITE_MIDTRANS_API_URL ke URL backend Vercel Anda.');
         return;
@@ -1091,10 +1130,25 @@ export function CartCheckoutDrawer({
                   </div>
 
                   {isMidtransSelected ? (
-                    midtransConfig && !midtransConfig.configured ? (
-                      <p className="text-[11px] leading-relaxed text-[#8d2f2f] bg-[#fdeceb] px-3.5 py-2.5 border border-[#f2c6c2]">
-                        Gateway Midtrans belum terhubung. Setel URL backend Vercel (<span className="font-mono">VITE_MIDTRANS_API_URL</span>) atau kunci Midtrans di server sebelum melakukan pembayaran.
+                    loadingMidtransConfig ? (
+                      <p className="text-[11px] leading-relaxed text-[#5b554f] bg-[#f3f1ed] px-3.5 py-2.5 border border-[#e4e0d8]">
+                        Memeriksa koneksi konfigurasi server Midtrans...
                       </p>
+                    ) : midtransConfigError || (midtransConfig && !midtransConfig.configured) ? (
+                      <div className="text-[11px] leading-relaxed text-[#8d2f2f] bg-[#fdeceb] px-3.5 py-2.5 border border-[#f2c6c2] space-y-2">
+                        <p>
+                          {midtransConfigError ||
+                            'Gateway Midtrans belum terhubung. Setel URL backend Vercel (VITE_MIDTRANS_API_URL) atau kunci Midtrans di server sebelum melakukan pembayaran.'}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => void loadMidtransConfig()}
+                          className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#713b45] hover:underline cursor-pointer"
+                        >
+                          <RefreshCw className="w-3 h-3" />
+                          <span>Coba Muat Ulang Konfigurasi</span>
+                        </button>
+                      </div>
                     ) : (
                       <p className="text-[11px] leading-relaxed text-[#355647] bg-[#eef5f1] px-3.5 py-2.5 border border-[#cfe0d7]">
                         Pembayaran diproses aman lewat Midtrans Snap ({midtransConfig?.isProduction ? 'Production' : 'Sandbox'}): mendukung QRIS, Virtual Account BCA/BNI/BRI/Mandiri, GoPay, ShopeePay, dan Kartu Kredit.

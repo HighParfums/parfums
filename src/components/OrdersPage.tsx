@@ -46,6 +46,7 @@ import {
 } from '../types';
 import {
   createMidtransTransaction,
+  doesMidtransRedirectMatchMode,
   fetchMidtransConfig,
   isAllowedMidtransRedirectUrl,
   openMidtransSnap,
@@ -336,9 +337,17 @@ export function OrdersPage({
       let snapToken = order.midtransSnapToken;
       let midtransOrderId = order.midtransOrderId;
       let snapCfg = cfg;
+      let createdFreshToken = false;
 
-      if (!snapToken || !midtransOrderId) {
+      const tokenMatchesMode = Boolean(
+        snapToken &&
+          midtransOrderId &&
+          doesMidtransRedirectMatchMode(order.midtransRedirectUrl, cfg.isProduction),
+      );
+
+      if (!tokenMatchesMode) {
         const tx = await createMidtransTransaction(idToken, order.id);
+        createdFreshToken = true;
         snapToken = tx.token;
         midtransOrderId = tx.midtransOrderId;
         snapCfg = {
@@ -357,7 +366,26 @@ export function OrdersPage({
         }).catch((err) => console.warn('Gagal simpan token Snap:', err));
       }
 
-      const outcome = await openMidtransSnap(snapToken, snapCfg);
+      let outcome = await openMidtransSnap(snapToken!, snapCfg);
+      if (outcome.outcome === 'error' && !createdFreshToken) {
+        const tx = await createMidtransTransaction(idToken, order.id);
+        snapToken = tx.token;
+        midtransOrderId = tx.midtransOrderId;
+        snapCfg = {
+          ...cfg,
+          clientKey: tx.clientKey || cfg.clientKey,
+          snapJsUrl: tx.snapJsUrl || cfg.snapJsUrl,
+          isProduction: tx.isProduction ?? cfg.isProduction,
+        };
+        await updateDoc(doc(db, 'orders', order.id), {
+          midtransOrderId: sanitizeText(tx.midtransOrderId, LIMITS.MAX_MIDTRANS_ID_LENGTH),
+          midtransSnapToken: sanitizeText(tx.token, LIMITS.MAX_SNAP_TOKEN_LENGTH),
+          midtransRedirectUrl: sanitizeText(tx.redirectUrl, LIMITS.MAX_REDIRECT_URL_LENGTH),
+          paymentStatus: 'pending',
+          updatedAt: serverTimestamp(),
+        }).catch((err) => console.warn('Gagal simpan ulang token Snap:', err));
+        outcome = await openMidtransSnap(snapToken, snapCfg);
+      }
       let verified: MidtransVerifyResponse | null = null;
       try {
         verified = await verifyMidtransStatus(idToken, order.id, midtransOrderId);

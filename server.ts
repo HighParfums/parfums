@@ -92,23 +92,24 @@ function getMidtransSettings(overrideProduction?: boolean) {
   const hasSandboxPrefix =
     serverKey.startsWith('SB-') || clientKey.startsWith('SB-');
   const hasProdPrefix =
-    serverKey.startsWith('Mid-') &&
-    clientKey.startsWith('Mid-') &&
+    (serverKey.startsWith('Mid-') || clientKey.startsWith('Mid-')) &&
     !hasSandboxPrefix;
 
-  const isEnvExplicit = hasSandboxPrefix;
+  const isEnvExplicit = hasSandboxPrefix || hasProdPrefix;
 
   let isProduction: boolean;
   if (typeof overrideProduction === 'boolean') {
     isProduction = overrideProduction;
   } else if (hasSandboxPrefix) {
     isProduction = false;
+  } else if (hasProdPrefix) {
+    isProduction = true;
   } else if (rawProd === 'true') {
     isProduction = true;
   } else if (rawProd === 'false') {
     isProduction = false;
   } else {
-    isProduction = hasProdPrefix;
+    isProduction = false;
   }
 
   return {
@@ -124,12 +125,20 @@ function getMidtransSettings(overrideProduction?: boolean) {
 function getExternalMidtransBackendUrl(): string {
   const raw = cleanEnv(process.env.MIDTRANS_BACKEND_URL || process.env.VITE_MIDTRANS_API_URL);
   if (!raw) return '';
+  const withScheme = /^https?:\/\//i.test(raw)
+    ? raw
+    : /^(localhost|127\.0\.0\.1)(:|\/|$)/i.test(raw)
+      ? `http://${raw}`
+      : `https://${raw}`;
   try {
-    const parsed = new URL(raw);
-    if (parsed.protocol !== 'https:' && parsed.hostname !== 'localhost') {
+    const parsed = new URL(withScheme);
+    if (parsed.protocol !== 'https:' && parsed.hostname !== 'localhost' && parsed.hostname !== '127.0.0.1') {
       return '';
     }
-    return parsed.origin + parsed.pathname.replace(/\/+$/, '');
+    const cleanPath = parsed.pathname
+      .replace(/\/+$/, '')
+      .replace(/\/api(?:\/midtrans)?$/i, '');
+    return `${parsed.origin}${cleanPath}`;
   } catch {
     return '';
   }
@@ -152,8 +161,21 @@ async function proxyMidtransRequest(
     headers,
     body: options.method === 'POST' ? JSON.stringify(options.body ?? {}) : undefined,
   });
-  const data = await response.json().catch(() => ({}));
-  return { status: response.status, data };
+  const text = await response.text().catch(() => '');
+  let parsed: unknown = null;
+  if (text) {
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      parsed = null;
+    }
+  }
+  if (!parsed || typeof parsed !== 'object') {
+    throw new Error(
+      `Backend Midtrans mengembalikan respons tidak valid (HTTP ${response.status}).`,
+    );
+  }
+  return { status: response.status, data: parsed };
 }
 
 function isValidFirestoreId(value: unknown): value is string {
@@ -325,7 +347,7 @@ async function startServer() {
     res.json({ ok: true });
   });
 
-  app.get('/api/midtrans/config', async (_req: Request, res: Response) => {
+  const handleMidtransConfig = async (_req: Request, res: Response) => {
     const settings = getMidtransSettings();
     if (!settings.configured) {
       const remoteUrl = getExternalMidtransBackendUrl();
@@ -351,10 +373,12 @@ async function startServer() {
       isProduction: settings.isProduction,
       snapJsUrl: settings.snapJsUrl,
     });
-  });
+  };
+
+  app.get(['/api/midtrans/config', '/api/config'], handleMidtransConfig);
 
   app.post(
-    '/api/midtrans/create-transaction',
+    ['/api/midtrans/create-transaction', '/api/create-transaction'],
     requireFirebaseAuth,
     async (req: AuthenticatedRequest, res: Response) => {
       const authUser = req.authUser;
@@ -650,7 +674,7 @@ async function startServer() {
   );
 
   app.post(
-    '/api/midtrans/verify-status',
+    ['/api/midtrans/verify-status', '/api/verify-status'],
     requireFirebaseAuth,
     async (req: AuthenticatedRequest, res: Response) => {
       const authUser = req.authUser;
@@ -815,7 +839,7 @@ async function startServer() {
     },
   );
 
-  app.post('/api/midtrans/notification', (req: Request, res: Response) => {
+  app.post(['/api/midtrans/notification', '/api/notification'], (req: Request, res: Response) => {
     const settings = getMidtransSettings();
     if (!settings.serverKey) {
       res.status(503).json({ error: 'MIDTRANS_SERVER_KEY belum dikonfigurasi.' });
