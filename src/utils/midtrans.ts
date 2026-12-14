@@ -99,7 +99,7 @@ function buildMidtransUrl(
   if (base) {
     return `${base}/api/${endpoint}`;
   }
-  return `/api/midtrans/${endpoint}`;
+  return `/api/${endpoint}`;
 }
 
 function getMidtransApiUrl(endpoint: 'config' | 'create-transaction' | 'verify-status'): string {
