@@ -103,9 +103,7 @@ function buildMidtransUrl(
 }
 
 function getMidtransApiUrl(endpoint: 'config' | 'create-transaction' | 'verify-status'): string {
-  const customBase = normalizeBackendBaseUrl(import.meta.env.VITE_MIDTRANS_API_URL);
-  const resolvedBase = activeBaseOverride !== null ? activeBaseOverride : customBase;
-  return buildMidtransUrl(resolvedBase, endpoint);
+  return buildMidtransUrl('https://parfums-rho.vercel.app', endpoint);
 }
 
 async function parseMidtransJson<T extends Record<string, unknown>>(
